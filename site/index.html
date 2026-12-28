@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colombia Reservoir Watch</title>
+<meta name="description" content="Monitoreo diario de embalses colombianos con datos oficiales de XM y estimaciones satelitales.">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js" charset="utf-8"></script>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f7f7f5;
+  --surface-1: #ffffff;
+  --border: #e2e2df;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #ececec;
+  --axis: #b5b5b5;
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --reference: #8a8a8a;
+  --band: rgba(37, 125, 224, 0.16);
+  --good: #0aac23;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111;
+    --surface-1: #191919;
+    --border: #2e2e2e;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --grid: #2a2a2a;
+    --axis: #555555;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --reference: #8f8f8f;
+    --band: rgba(51, 140, 237, 0.22);
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a; --axis: #555555;
+  --series-1: #338ced; --series-2: #e76624; --reference: #8f8f8f; --band: rgba(51, 140, 237, 0.22);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; }
+main { max-width: 1120px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 32px 0 4px; }
+.muted { color: var(--text-secondary); }
+.small { font-size: 13px; }
+.panel { background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; }
+#mapa { height: 380px; margin-top: 16px; }
+.tarjetas { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 16px; }
+.tarjeta { padding: 12px 14px; cursor: pointer; text-align: left; font: inherit; color: inherit; }
+.tarjeta[aria-pressed="true"] { outline: 2px solid var(--series-1); outline-offset: -1px; }
+.tarjeta .nombre { font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.tarjeta .cifra { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.etiqueta { font-size: 11px; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; color: var(--text-secondary); font-weight: 500; }
+.estado { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-top: 4px; }
+.estado i { font-style: normal; display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.controles { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 16px 0 8px; }
+select, .boton { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; }
+.boton[aria-pressed="true"] { border-color: var(--series-1); color: var(--series-1); font-weight: 600; }
+.grafica { padding: 8px 8px 4px; margin-top: 12px; }
+.grafica h3 { font-size: 15px; margin: 4px 8px 0; }
+.grafica p { margin: 0 8px; }
+.grafica .plot { height: 320px; }
+details { margin-top: 12px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
+th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+.nota { margin-top: 32px; font-size: 13px; color: var(--text-secondary); }
+.nota li { margin-bottom: 4px; }
+a { color: var(--series-1); }
+.leaflet-tooltip.rotulo { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); box-shadow: none; font-size: 12px; padding: 2px 6px; }
+</style>
+</head>
+<body class="viz-root">
+<main>
+  <h1>Colombia Reservoir Watch</h1>
+  <div class="muted">Estado diario de embalses colombianos con datos oficiales de XM. Último dato: <strong id="actualizado">…</strong></div>
+
+  <div id="mapa" class="panel" role="region" aria-label="Mapa de embalses"></div>
+  <div id="tarjetas" class="tarjetas"></div>
+
+  <h2 id="titulo-embalse">Series del embalse</h2>
+  <div class="controles">
+    <label for="selector" class="small muted">Embalse</label>
+    <select id="selector"></select>
+    <span class="small muted" style="margin-left:12px">Periodo</span>
+    <button class="boton" data-rango="365" aria-pressed="true">1 año</button>
+    <button class="boton" data-rango="1826" aria-pressed="false">5 años</button>
+    <button class="boton" data-rango="0" aria-pressed="false">Todo</button>
+  </div>
+
+  <div class="grafica panel">
+    <h3>Volumen útil (% de la capacidad útil)</h3>
+    <p class="small muted">Capacidad útil del mismo día según XM.</p>
+    <div id="g-volumen" class="plot"></div>
+  </div>
+  <div class="grafica panel">
+    <h3 id="t-clima">Año en curso frente a la historia</h3>
+    <p class="small muted" id="s-clima"></p>
+    <div id="g-clima" class="plot"></div>
+  </div>
+  <div class="grafica panel">
+    <h3>Aportes y salidas (m³/s)</h3>
+    <p class="small muted">Salidas = turbinado + vertimiento + descargas reportados a XM.</p>
+    <div id="g-caudal" class="plot"></div>
+  </div>
+
+  <details class="panel" style="padding:8px 12px">
+    <summary>Ver los últimos 30 días en tabla</summary>
+    <div id="tabla"></div>
+    <p class="small"><a id="descarga" href="#">Descargar la serie completa (CSV)</a></p>
+  </details>
+
+  <div class="nota">
+    <strong>Cómo leer esta página</strong>
+    <ul>
+      <li>Estado frente a lo normal: el volumen de hoy se compara con los percentiles 10 y 90 del mismo día del año en los años anteriores (mínimo 5 años de registro).</li>
+      <li>Días sin registro de turbinado, vertimiento o descarga en XM se cuentan como cero desde la primera fecha con reporte.</li>
+      <li>San Rafael no reporta a XM; Peñol-Guatapé aún no tiene asignada su serie de aportes.</li>
+      <li>Fase actual: datos oficiales. Las estimaciones satelitales de área, cota y caudales con el Reservoir Assessment Tool (RAT, Universidad de Washington) se incorporarán empezando por El Quimbo.</li>
+    </ul>
+    Fuente: <a href="https://github.com/EquipoAnaliticaXM/API_XM">API de XM</a> · Ubicaciones: © colaboradores de OpenStreetMap · Datos generados <span id="generado"></span> UTC.
+  </div>
+</main>
+
+<script>
+const fmt = (v, d = 1) => v == null ? '–' : new Intl.NumberFormat('es-CO', { minimumFractionDigits: d, maximumFractionDigits: d }).format(v);
+const css = n => getComputedStyle(document.body).getPropertyValue(n).trim();
+const ESTADOS = {
+  bajo: { texto: 'Bajo lo normal para la fecha', color: '--critical', icono: '▼' },
+  normal: { texto: 'Dentro de lo normal', color: '--good', icono: '●' },
+  alto: { texto: 'Sobre lo normal para la fecha', color: '--warning', icono: '▲' },
+};
+let resumen, actual = null, serieActual = null, rango = 365;
+const cache = {};
+
+function layoutBase(extra = {}) {
+  return Object.assign({
+    margin: { l: 52, r: 16, t: 8, b: 36 },
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    font: { family: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', size: 12, color: css('--text-secondary') },
+    hovermode: 'x unified',
+    hoverlabel: { bgcolor: css('--surface-1'), bordercolor: css('--border'), font: { color: css('--text-primary') } },
+    xaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), zeroline: false, showspikes: true, spikemode: 'across', spikecolor: css('--axis'), spikethickness: 1, spikedash: 'solid' },
+    yaxis: { gridcolor: css('--grid'), linecolor: css('--axis'), zeroline: false, separatethousands: true },
+    legend: { orientation: 'h', x: 0, y: 1.12, font: { color: css('--text-primary') } },
+    separators: ',.',
+  }, extra);
+}
+const CONFIG = { displayModeBar: false, responsive: true, locale: 'es' };
+
+function pintarTarjetas() {
+  const cont = document.getElementById('tarjetas');
+  cont.innerHTML = '';
+  for (const e of resumen.embalses) {
+    const b = document.createElement('button');
+    b.className = 'tarjeta panel';
+    b.setAttribute('aria-pressed', String(e.id === actual));
+    const piloto = e.piloto ? '<span class="etiqueta">piloto</span>' : '';
+    if (!e.con_datos) {
+      b.innerHTML = `<div class="nombre">${e.nombre}${piloto}</div><div class="muted small" style="margin-top:8px">No reporta a XM. Se monitoreará solo con satélite.</div>`;
+      b.disabled = true; b.style.cursor = 'default';
+    } else {
+      const est = e.estado ? ESTADOS[e.estado] : null;
+      const cambio = e.cambio_7d_pp == null ? '' : `${e.cambio_7d_pp > 0 ? '+' : ''}${fmt(e.cambio_7d_pp)} pp en 7 días`;
+      const apor = e.aporte_7d_pct_media == null ? '' : ` · aportes ${fmt(e.aporte_7d_pct_media, 0)} % de la media`;
+      b.innerHTML = `<div class="nombre">${e.nombre}${piloto}</div>
+        <div class="cifra">${fmt(e.volumen_util_pct)} %</div>
+        <div class="small muted">${fmt(e.volumen_util_mm3, 0)} de ${fmt(e.capacidad_util_mm3, 0)} Mm³ útiles</div>
+        <div class="small muted">${cambio}${apor}</div>
+        ${est ? `<div class="estado"><span aria-hidden="true" style="color:var(${est.color})">${est.icono}</span><span>${est.texto}</span></div>` : '<div class="estado muted">Registro corto para comparar</div>'}`;
+      b.onclick = () => seleccionar(e.id);
+    }
+    cont.appendChild(b);
+  }
+}
+
+function pintarMapa() {
+  const mapa = L.map('mapa', { scrollWheelZoom: false });
+  mapa.fitBounds(resumen.embalses.map(e => [e.lat, e.lon]), { paddingTopLeft: [170, 30], paddingBottomRight: [170, 30], maxZoom: 7 });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 12, attribution: '© OpenStreetMap' }).addTo(mapa);
+  for (const e of resumen.embalses) {
+    const m = L.circleMarker([e.lat, e.lon], { radius: 9, weight: 2, color: css('--surface-1'), fillColor: e.con_datos ? css('--series-1') : css('--reference'), fillOpacity: 1 }).addTo(mapa);
+    const txt = e.con_datos ? `${e.nombre}: ${fmt(e.volumen_util_pct)} %` : `${e.nombre}: sin datos XM`;
+    const dir = { 'san-rafael': 'left', 'el-quimbo': 'left', 'guavio': 'top' }[e.id] || 'right';
+    const off = { left: [-10, 0], right: [10, 0], top: [0, -10] }[dir];
+    m.bindTooltip(txt, { permanent: true, direction: dir, offset: off, className: 'rotulo' });
+    if (e.con_datos) m.on('click', () => seleccionar(e.id));
+  }
+}
+
+async function seleccionar(id) {
+  actual = id;
+  if (!cache[id]) cache[id] = await (await fetch(`data/${id}.json`)).json();
+  serieActual = cache[id];
+  document.getElementById('selector').value = id;
+  document.getElementById('titulo-embalse').textContent = `Series de ${serieActual.nombre}`;
+  document.getElementById('descarga').href = `data/${id}.csv`;
+  pintarTarjetas();
+  dibujar();
+}
+
+function inicioRango() {
+  const f = serieActual.fechas;
+  if (!rango) return 0;
+  const ini = new Date(Date.parse(f[f.length - 1]) - rango * 864e5).toISOString().slice(0, 10);
+  const i = f.findIndex(d => d >= ini);
+  return i < 0 ? 0 : i;
+}
+
+function dibujar() {
+  const s = serieActual, x = s.fechas, i0 = inicioRango(), xv = x.slice(i0);
+  const linea = (y, nombre, color, extra = {}) => Object.assign({ x: xv, y: y.slice(i0), name: nombre, type: 'scatter', mode: 'lines', line: { color, width: 2 }, connectgaps: false, hovertemplate: '%{y:,.1f}' }, extra);
+
+  Plotly.react('g-volumen', [linea(s.volumen_util_pct, 'Volumen útil', css('--series-1'), { hovertemplate: '%{y:,.1f} %' })],
+    layoutBase({ showlegend: false, yaxis: Object.assign(layoutBase().yaxis, { ticksuffix: ' %', rangemode: 'tozero' }) }), CONFIG);
+
+  const c = s.climatologia, tClima = document.getElementById('s-clima');
+  if (c) {
+    const anio = x[x.length - 1].slice(0, 4);
+    const fx = c.mmdd.map(m => `${anio}-${m}`);
+    const iA = x.findIndex(d => d.startsWith(anio));
+    tClima.textContent = `Banda: percentiles 10 a 90 del mismo día en ${c.anios[0]}–${c.anios[1]}.`;
+    Plotly.react('g-clima', [
+      { x: fx, y: c.p10, type: 'scatter', mode: 'lines', line: { width: 0 }, hoverinfo: 'skip', showlegend: false },
+      { x: fx, y: c.p90, type: 'scatter', mode: 'lines', line: { width: 0 }, fill: 'tonexty', fillcolor: css('--band'), name: 'Rango normal (p10–p90)', hoverinfo: 'skip' },
+      { x: fx, y: c.p50, type: 'scatter', mode: 'lines', line: { color: css('--reference'), width: 1.5, dash: 'dash' }, name: 'Mediana histórica', hovertemplate: '%{y:,.1f} %' },
+      { x: x.slice(iA), y: s.volumen_util_pct.slice(iA), type: 'scatter', mode: 'lines', line: { color: css('--series-1'), width: 2 }, name: anio, hovertemplate: '%{y:,.1f} %' },
+    ], layoutBase({ xaxis: Object.assign(layoutBase().xaxis, { tickformat: '%b', range: [`${anio}-01-01`, `${anio}-12-31`] }), yaxis: Object.assign(layoutBase().yaxis, { ticksuffix: ' %', rangemode: 'tozero' }) }), CONFIG);
+  } else {
+    tClima.textContent = 'Registro demasiado corto para calcular el rango normal.';
+    Plotly.purge('g-clima');
+  }
+
+  const trazas = [];
+  if (s.aporte_media_hist_m3s.some(v => v != null)) trazas.push(linea(s.aporte_media_hist_m3s, 'Media histórica de aportes', css('--reference'), { line: { color: css('--reference'), width: 1.5, dash: 'dash' } }));
+  if (s.aporte_m3s.some(v => v != null)) trazas.push(linea(s.aporte_m3s, 'Aportes', css('--series-1')));
+  trazas.push(linea(s.salida_m3s, 'Salidas', css('--series-2')));
+  Plotly.react('g-caudal', trazas, layoutBase({ yaxis: Object.assign(layoutBase().yaxis, { rangemode: 'tozero' }) }), CONFIG);
+
+  const n = x.length, filas = [];
+  for (let i = n - 1; i >= Math.max(0, n - 30); i--) {
+    filas.push(`<tr><td>${x[i]}</td><td>${fmt(s.volumen_util_pct[i])}</td><td>${fmt(s.volumen_util_mm3[i])}</td><td>${fmt(s.aporte_m3s[i])}</td><td>${fmt(s.salida_m3s[i])}</td></tr>`);
+  }
+  document.getElementById('tabla').innerHTML = `<table><thead><tr><th>Fecha</th><th>Volumen útil (%)</th><th>Volumen útil (Mm³)</th><th>Aportes (m³/s)</th><th>Salidas (m³/s)</th></tr></thead><tbody>${filas.join('')}</tbody></table>`;
+}
+
+document.querySelectorAll('.boton[data-rango]').forEach(b => b.onclick = () => {
+  rango = Number(b.dataset.rango);
+  document.querySelectorAll('.boton[data-rango]').forEach(o => o.setAttribute('aria-pressed', String(o === b)));
+  dibujar();
+});
+document.getElementById('selector').onchange = ev => seleccionar(ev.target.value);
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => serieActual && dibujar());
+
+(async () => {
+  resumen = await (await fetch('data/resumen.json')).json();
+  document.getElementById('actualizado').textContent = resumen.actualizado;
+  document.getElementById('generado').textContent = resumen.generado_utc;
+  const sel = document.getElementById('selector');
+  for (const e of resumen.embalses.filter(e => e.con_datos)) sel.add(new Option(e.nombre, e.id));
+  pintarMapa();
+  const piloto = resumen.embalses.find(e => e.piloto && e.con_datos) || resumen.embalses.find(e => e.con_datos);
+  seleccionar(piloto.id);
+})();
+</script>
+</body>
+</html>
