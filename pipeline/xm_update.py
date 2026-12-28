@@ -14,6 +14,7 @@ import argparse
 import datetime as dt
 import json
 import sys
+import time
 import warnings
 from pathlib import Path
 
@@ -26,6 +27,8 @@ RAIZ = Path(__file__).resolve().parents[1]
 DATOS = RAIZ / "data" / "xm"
 INICIO_HISTORICO = dt.date(2000, 1, 1)
 DIAS_REVISION = 10
+DIAS_POR_TRAMO = 366   # pydataxm divide cada tramo en peticiones paralelas; tramos cortos evitan que XM corte la conexión
+REINTENTOS = 4
 
 # métrica XM -> entidad
 METRICAS = {
@@ -46,6 +49,28 @@ def nombres_de_interes() -> tuple[set[str], set[str]]:
     return embalses, rios
 
 
+def pedir(api: ReadDB, metrica: str, entidad: str, desde: dt.date, hasta: dt.date) -> pd.DataFrame:
+    """Pide el rango por tramos de un año, en serie y con reintentos; falla si un tramo no llega."""
+    partes = []
+    inicio = desde
+    while inicio <= hasta:
+        fin = min(hasta, inicio + dt.timedelta(days=DIAS_POR_TRAMO - 1))
+        for intento in range(1, REINTENTOS + 1):
+            try:
+                df = api.request_data(metrica, entidad, inicio, fin)
+                break
+            except Exception as e:  # noqa: BLE001 - errores de red de aiohttp/asyncio
+                if intento == REINTENTOS:
+                    raise RuntimeError(f"{metrica} {inicio}..{fin}: sin respuesta de XM tras {REINTENTOS} intentos") from e
+                print(f"{metrica} {inicio}..{fin}: intento {intento} falló ({type(e).__name__}); reintento")
+                time.sleep(10 * intento)
+        if df is not None and not df.empty:
+            partes.append(df)
+        inicio = fin + dt.timedelta(days=1)
+        time.sleep(1)
+    return pd.concat(partes) if partes else pd.DataFrame()
+
+
 def actualizar(metrica: str, entidad: str, nombres: set[str], desde: dt.date | None, hasta: dt.date, api: ReadDB) -> int:
     ruta = DATOS / f"{metrica}.csv"
     previo = pd.read_csv(ruta, parse_dates=["fecha"]) if ruta.exists() else pd.DataFrame(columns=["fecha", "nombre", "valor"])
@@ -56,8 +81,8 @@ def actualizar(metrica: str, entidad: str, nombres: set[str], desde: dt.date | N
             desde = previo["fecha"].max().date() - dt.timedelta(days=DIAS_REVISION)
     if desde > hasta:
         return 0
-    df = api.request_data(metrica, entidad, desde, hasta)
-    if df is None or df.empty:
+    df = pedir(api, metrica, entidad, desde, hasta)
+    if df.empty:
         print(f"{metrica}: sin datos entre {desde} y {hasta}")
         return 0
     df = df[df["Name"].isin(nombres)].rename(columns={"Date": "fecha", "Name": "nombre", "Value": "valor"})

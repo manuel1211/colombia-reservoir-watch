@@ -28,8 +28,14 @@ jobs:
           cache: pip
       - name: Instalar dependencias
         run: pip install -r requirements.txt
-      - name: Descargar series de XM desde 2000
-        run: python pipeline/xm_update.py --desde 2000-01-01
+      - name: Recuperar las series ya descargadas
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: datos-xm-${{ github.run_id }}
+          restore-keys: datos-xm-
+      - name: Actualizar series de XM (todo desde 2000 si no hay caché; si no, los últimos 10 días)
+        run: python pipeline/xm_update.py
       - name: Generar el sitio
         run: python site/build_site.py
       - uses: actions/upload-pages-artifact@v3
