@@ -4,7 +4,7 @@ Página estática que muestra cada día el estado de embalses colombianos: volum
 
 ## Cómo funciona
 
-1. `pipeline/xm_update.py` descarga de la API de XM (`pydataxm`) las series diarias desde 2000 a `data/xm/`.
+1. `pipeline/xm_update.py` descarga de la API de XM (`pydataxm`) las series diarias a `data/xm/`. El histórico desde 2000 está guardado en el repositorio; cada día se piden solo los últimos 10 días y el flujo de GitHub Actions guarda los cambios con un commit.
 2. `site/build_site.py` calcula porcentajes, salidas y percentiles por día del año y escribe `docs/`.
 3. `.github/workflows/diario.yml` repite ambos pasos todos los días a las 08:00 de Colombia y publica `docs/` en GitHub Pages. No se guardan datos en el repositorio.
 

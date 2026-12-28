@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -28,14 +28,21 @@ jobs:
           cache: pip
       - name: Instalar dependencias
         run: pip install -r requirements.txt
-      - name: Recuperar las series ya descargadas
-        uses: actions/cache@v4
-        with:
-          path: data
-          key: datos-xm-${{ github.run_id }}
-          restore-keys: datos-xm-
-      - name: Actualizar series de XM (todo desde 2000 si no hay caché; si no, los últimos 10 días)
-        run: python pipeline/xm_update.py
+      - name: Actualizar series de XM (últimos 10 días)
+        timeout-minutes: 10
+        run: python -u pipeline/xm_update.py
+      - name: Guardar las series actualizadas en el repositorio
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/xm
+          if git diff --cached --quiet; then
+            echo "Sin cambios en las series"
+          else
+            git commit -m "Datos XM al $(date -u -d yesterday +%Y-%m-%d)"
+            git pull --rebase --quiet
+            git push
+          fi
       - name: Generar el sitio
         run: python site/build_site.py
       - uses: actions/upload-pages-artifact@v3

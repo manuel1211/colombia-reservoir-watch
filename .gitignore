@@ -1,4 +1,5 @@
-data/
+data/*
+!data/xm/
 docs/
 __pycache__/
 *.pyc
