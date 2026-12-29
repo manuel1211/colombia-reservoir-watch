@@ -1,6 +1,6 @@
 # Contexto para retomar el trabajo
 
-Estado al **2026-12-29, ~01:30 (hora de Colombia)**. Este archivo dice dónde está todo, qué
+Estado al **2026-12-29, ~00:45 (hora de Colombia)**. Este archivo dice dónde está todo, qué
 estaba corriendo y cómo retomarlo si el equipo se apaga. La historia completa, los métodos
 y la justificación de cada decisión están en [`BITACORA.md`](BITACORA.md); la operación
 diaria en [`operacion/README.md`](operacion/README.md).
@@ -41,7 +41,7 @@ usuario), NASA Earthdata (archivo `_netrc` del usuario), GitHub (`gh`, cuenta
 
 | Proceso | Estado | Si se interrumpió |
 |---|---|---|
-| Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetir todo: `~/crw/run_quimbo.sh` en WSL (~4 h). Solo pasos 12–14: `rat run -p ~/crw/config/alto_magdalena_post.yml` (4 min) |
+| Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetirla exige `spin_up: true` y fechas fijas en una copia de la configuración (no en la operativa): ver `operacion/config/` |
 | Descarga IMERG 2013-07-20 a 2019-07-19 (para ampliar a 2016) | En curso | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
 | Proceso que mantiene despierto el PC (10 h desde ~00:30) | En curso | No hace falta retomarlo |
 
@@ -54,18 +54,25 @@ Después de cada corrida: en WSL, con el entorno de RAT,
 `python pipeline/rat_export.py ~/crw/data/magdalena/basins/alto_magdalena/final_outputs 2022-01-01`
 y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer push).
 
-## 4. Pasos siguientes (en orden)
+## 4. Operación diaria (activa desde 2026-12-29)
 
-1. Probar `operacion/diario.ps1` a mano y registrar la tarea programada de Windows
-   (diaria 06:00, «ejecutar en cuanto sea posible» si el equipo estaba apagado). Verificar
-   que el modo operativo conserve el histórico de radar.
-2. Diagnóstico de estacionalidad de VIC: lluvia mensual de la cuenca IMERG frente a CHIRPS
-   (Earth Engine) y frente a los aportes de XM.
-3. Ampliar la serie a 2016–2026 (nueva corrida con inicio 2016-01-01).
-4. Calibrar VIC; viento real (ERA5 requiere cuenta Copernicus del usuario); ruta de
-   CHIRPS-GEFS para el pronóstico; otros embalses.
+- Tarea programada de Windows «Colombia Reservoir Watch - RAT diario», 06:00, con el usuario
+  conectado; si el PC estaba apagado, corre al encender. Ejecuta `operacion/diario.ps1`.
+- Registro: `E:\Documentos\Code\RAT\rat_cache\logs\diario_AAAAMMDD.log` (Windows) y
+  `~/crw/logs/diario_AAAAMMDD.log` y `~/crw/data/runs/logs/` (WSL).
+- La configuración operativa de WSL tiene `spin_up: false`; RAT la reescribe en cada corrida.
+- Ver estado: `Get-ScheduledTask -TaskName 'Colombia Reservoir Watch - RAT diario' | Get-ScheduledTaskInfo`.
 
-## 5. Hallazgos que condicionan todo
+## 5. Pasos siguientes (en orden)
+
+1. Verificar las corridas automáticas de los próximos días (commits «Datos RAT al …»).
+2. Calibrar VIC (flujo base y capa profunda; ver diagnóstico de estacionalidad en la
+   bitácora) y comparar lluvia satelital con pluviómetros del IDEAM.
+3. Ampliar la serie a 2016–2026 (corrida histórica aparte, sin tocar la operativa).
+4. Salidas con ΔS mensual del radar; viento real (ERA5, requiere cuenta Copernicus del
+   usuario); ruta de CHIRPS-GEFS para pronóstico; otros embalses.
+
+## 6. Hallazgos que condicionan todo
 
 - NOAA terminó NCEP/NCAR Reanalysis 1 (viento de RAT) el 2026-03-17: sin el parche
   `4fdd113` RAT no corre después de esa fecha.
