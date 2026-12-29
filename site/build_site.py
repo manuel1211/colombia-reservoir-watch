@@ -15,6 +15,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from proyeccion import proyeccion
+
 RAIZ = Path(__file__).resolve().parents[1]
 XM = RAIZ / "data" / "xm"
 RAT = RAIZ / "data" / "rat"
@@ -111,6 +113,7 @@ def bloque_satelital(e: dict, df: pd.DataFrame) -> dict | None:
 
     # Volumen útil estimado con el área de radar.
     out["vol_sat_mm3"] = None
+    out["proyeccion"] = None
     if e.get("volumen_satelital") and len(sar):
         v_xm = df["volumen_util_mm3"].reindex(sar.index)
         dif = (v_xm - sar["vol_curva_mm3"]).dropna()
@@ -124,6 +127,8 @@ def bloque_satelital(e: dict, df: pd.DataFrame) -> dict | None:
             val = v_sat.index > CALIBRACION_HASTA
             filas.append(fila("Volumen útil satelital", f"validación (desde {CALIBRACION_HASTA.year + 1})", "Mm³", metricas(v_xm[val], v_sat[val])))
             filas.append(fila("Volumen útil satelital", f"ajuste (hasta {CALIBRACION_HASTA.year})", "Mm³", metricas(v_xm[~val], v_sat[~val])))
+            if e.get("proyeccion_analogos_desde"):
+                out["proyeccion"] = proyeccion(df["volumen_util_mm3"], df["capacidad_util_mm3"], v_sat, int(e["proyeccion_analogos_desde"]))
 
     # Aportes simulados. Si XM reporta solo la cuenca propia, se resta el aporte simulado
     # del embalse de aguas arriba (p. ej., Betania CP = Betania − El Quimbo).

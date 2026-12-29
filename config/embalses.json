@@ -11,7 +11,8 @@
       "piloto": true,
       "rat_nombre": "El Quimbo",
       "volumen_satelital": true,
-      "nota_satelital": "El volumen satelital usa el área de agua del radar Sentinel-1 y la curva área-elevación del modelo de elevación SRTM (anterior al llenado del embalse). Se ajustó solo un desplazamiento con los datos de XM hasta 2024; las métricas de validación usan 2025–2026, que no intervinieron en el ajuste."
+      "nota_satelital": "El volumen satelital usa el área de agua del radar Sentinel-1 y la curva área-elevación del modelo de elevación SRTM (anterior al llenado del embalse). Se ajustó solo un desplazamiento con los datos de XM hasta 2024; las métricas de validación usan 2025–2026, que no intervinieron en el ajuste.",
+      "proyeccion_analogos_desde": 2016
     },
     {
       "id": "betania",

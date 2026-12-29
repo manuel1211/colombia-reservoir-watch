@@ -67,6 +67,8 @@ y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer
 ## 5. Pasos siguientes (en orden)
 
 1. Verificar las corridas automáticas de los próximos días (commits «Datos RAT al …»).
+   La proyección a 90 días (M10 de la bitácora, `site/proyeccion.py`) se recalcula sola
+   en cada publicación; no requiere pasos manuales.
 2. Calibrar VIC (flujo base y capa profunda; ver diagnóstico de estacionalidad en la
    bitácora) y comparar lluvia satelital con pluviómetros del IDEAM.
 3. Salidas con ΔS mensual del radar; viento real (ERA5, requiere cuenta Copernicus del

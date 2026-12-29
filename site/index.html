@@ -22,6 +22,7 @@
   --series-2: #f47230;
   --reference: #8a8a8a;
   --band: rgba(37, 125, 224, 0.16);
+  --band-2: rgba(244, 114, 48, 0.18);
   --good: #0aac23;
   --warning: #fbb315;
   --critical: #dc3c3d;
@@ -40,13 +41,14 @@
     --series-2: #e76624;
     --reference: #8f8f8f;
     --band: rgba(51, 140, 237, 0.22);
+    --band-2: rgba(231, 102, 36, 0.24);
   }
 }
 :root[data-theme="dark"] .viz-root {
   color-scheme: dark;
   --surface-0: #111111; --surface-1: #191919; --border: #2e2e2e;
   --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a; --axis: #555555;
-  --series-1: #338ced; --series-2: #e76624; --reference: #8f8f8f; --band: rgba(51, 140, 237, 0.22);
+  --series-1: #338ced; --series-2: #e76624; --reference: #8f8f8f; --band: rgba(51, 140, 237, 0.22); --band-2: rgba(231, 102, 36, 0.24);
 }
 * { box-sizing: border-box; }
 body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -77,6 +79,7 @@ details { margin-top: 12px; }
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: 13px; }
 th, td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: right; }
 #tabla-metricas th:nth-child(-n+2), #tabla-metricas td:nth-child(-n+2) { text-align: left; }
+#tabla-proy th:first-child, #tabla-proy td:first-child { text-align: left; }
 th:first-child, td:first-child { text-align: left; }
 .nota { margin-top: 32px; font-size: 13px; color: var(--text-secondary); }
 .nota li { margin-bottom: 4px; }
@@ -131,6 +134,13 @@ a { color: var(--series-1); }
       <h3>Volumen útil: satélite frente a XM (Mm³)</h3>
       <p class="small muted" id="s-vol-sat"></p>
       <div id="g-vol-sat" class="plot"></div>
+    </div>
+    <div class="grafica panel" id="panel-proy" hidden>
+      <h3>Proyección del volumen útil a 90 días desde la última observación satelital (Mm³)</h3>
+      <p class="small muted" id="s-proy"></p>
+      <div id="g-proy" class="plot"></div>
+      <div id="tabla-proy"></div>
+      <p class="small muted">Cómo se probó: se repitió la proyección desde cada fecha de radar de 2017 a 2026 y se comparó con el volumen que luego reportó XM. Habilidad = 1 − RMSE / RMSE de la persistencia (suponer que el volumen no cambia); 0 significa que no mejora a la persistencia. Cobertura: fracción de casos en que el valor real quedó dentro de la banda P10–P90 (el objetivo es 80 %), estimando la banda sin el año evaluado. Método y criterios: <a href="https://github.com/manuel1211/colombia-reservoir-watch/blob/main/BITACORA.md">bitácora, sección M10</a>.</p>
     </div>
     <div class="grafica panel">
       <h3 id="t-aporte-rat">Aportes: modelo hidrológico frente a XM (m³/s)</h3>
@@ -315,6 +325,30 @@ function dibujarSatelite(i0) {
       { x: s.fechas.slice(i0), y: s.volumen_util_mm3.slice(i0), type: 'scatter', mode: 'lines', name: 'XM (reportado)', line: { color: css('--series-1'), width: 2 }, hovertemplate: '%{y:,.0f} Mm³' },
       { x: sat.fechas_sar.slice(js), y: sat.vol_sat_mm3.slice(js), type: 'scatter', mode: 'markers', name: 'Satélite (radar + curva)', marker: punto(css('--series-2')), hovertemplate: '%{y:,.0f} Mm³' },
     ], lay({ shapes: formas, annotations: notas }), CONFIG);
+  }
+
+  const pp = document.getElementById('panel-proy'), pr = sat.proyeccion;
+  pp.hidden = !pr;
+  if (pr) {
+    const ult = pr.fechas.length - 1;
+    document.getElementById('s-proy').textContent = `Parte del volumen estimado con radar el ${pr.inicio} (${fmt(pr.volumen_inicio_mm3, 0)} Mm³) y le suma cómo cambió el volumen, desde la misma fecha del año, en ${pr.n_analogos} años de operación (${pr.anios_analogos[0]}–${pr.anios_analogos[pr.anios_analogos.length - 1]}). Es una proyección estadística que repite el comportamiento histórico de lluvias y operación; no incluye pronóstico del tiempo ni decisiones futuras del operador. Mediana al ${pr.fechas[ult]}: ${fmt(pr.p50_mm3[ult], 0)} Mm³ (${fmt(pr.p50_mm3[ult] / pr.capacidad_util_mm3 * 100, 0)} % de la capacidad útil); banda P10–P90: ${fmt(pr.p10_mm3[ult], 0)}–${fmt(pr.p90_mm3[ult], 0)} Mm³.`;
+    const x0 = new Date(pr.inicio); x0.setDate(x0.getDate() - 180);
+    const ini180 = x0.toISOString().slice(0, 10);
+    const iX = Math.max(0, s.fechas.findIndex(d => d >= ini180)), iS = Math.max(0, sat.fechas_sar.findIndex(d => d >= ini180));
+    Plotly.react('g-proy', [
+      { x: pr.fechas, y: pr.p90_mm3, type: 'scatter', mode: 'lines', line: { width: 0 }, showlegend: false, hoverinfo: 'skip' },
+      { x: pr.fechas, y: pr.p10_mm3, type: 'scatter', mode: 'lines', line: { width: 0 }, fill: 'tonexty', fillcolor: css('--band-2'), name: 'Banda P10–P90', hoverinfo: 'skip' },
+      { x: s.fechas.slice(iX), y: s.volumen_util_mm3.slice(iX), type: 'scatter', mode: 'lines', name: 'XM (reportado)', line: { color: css('--series-1'), width: 2 }, hovertemplate: '%{y:,.0f} Mm³' },
+      { x: sat.fechas_sar.slice(iS), y: sat.vol_sat_mm3.slice(iS), type: 'scatter', mode: 'markers', name: 'Satélite (radar)', marker: punto(css('--series-2')), hovertemplate: '%{y:,.0f} Mm³' },
+      { x: pr.fechas, y: pr.p50_mm3, type: 'scatter', mode: 'lines', name: 'Proyección (mediana)', line: { color: css('--series-2'), width: 2, dash: 'dash' },
+        customdata: pr.p10_mm3.map((v, i) => [v, pr.p90_mm3[i]]), hovertemplate: '%{y:,.0f} Mm³ (P10–P90: %{customdata[0]:,.0f}–%{customdata[1]:,.0f})' },
+    ], layoutBase({
+      xaxis: Object.assign(layoutBase().xaxis, { range: [ini180, pr.fechas[ult]] }),
+      yaxis: Object.assign(layoutBase().yaxis, { range: [0, pr.capacidad_util_mm3 * 1.08] }),
+      shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: pr.capacidad_util_mm3, y1: pr.capacidad_util_mm3, line: { color: css('--reference'), width: 1, dash: 'dot' } }],
+      annotations: [{ xref: 'paper', x: 0, y: pr.capacidad_util_mm3, xanchor: 'left', yanchor: 'bottom', text: 'capacidad útil', showarrow: false, font: { size: 11, color: css('--text-secondary') } }],
+    }), CONFIG);
+    document.getElementById('tabla-proy').innerHTML = `<table><thead><tr><th>Horizonte</th><th>Casos</th><th>RMSE proyección</th><th>RMSE persistencia</th><th>Habilidad</th><th>Cobertura P10–P90</th></tr></thead><tbody>${pr.evaluacion.map(f => `<tr><td>${f.h} días</td><td>${fmt(f.n, 0)}</td><td>${fmt(f.rmse, 0)} Mm³</td><td>${fmt(f.rmse_persistencia, 0)} Mm³</td><td>${fmt(f.habilidad, 2)}</td><td>${fmt(f.cobertura * 100, 0)} %</td></tr>`).join('')}</tbody></table>`;
   }
 
   document.getElementById('t-aporte-rat').textContent = sat.aporte_cuenca_propia ? 'Aportes de la cuenca propia: modelo hidrológico frente a XM (m³/s)' : 'Aportes: modelo hidrológico frente a XM (m³/s)';

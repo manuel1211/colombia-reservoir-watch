@@ -20,6 +20,7 @@ Documentos relacionados:
 | Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
 | RAT, piloto Alto Magdalena (El Quimbo, Betania) | 2016–2026 publicado; operación diaria activa; volumen satelital de El Quimbo validado (NSE 0,86 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
 | Calibración hidrológica | Pendiente | — |
+| Proyección de volumen a 90 días (El Quimbo) | En línea: análogos históricos desde la última fecha de radar; habilidad 0,08–0,21 frente a persistencia, banda P10–P90 con cobertura 78–80 % | `site/proyeccion.py`, M10 |
 | Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
 
 Decisiones vigentes:
@@ -232,6 +233,63 @@ En fechas comunes, con o = observado (XM) y s = simulado (RAT), n ≥ 10:
   publicado y no se usa pronóstico GFS. Se empezó con 4 y se cambió el 2026-12-29.
 - **Paso 11 (altimetría) omitido**: requiere cuenta AVISO, que no se tiene. SWOT
   (Hydrocron, sin credenciales) es la alternativa a evaluar.
+
+### M10. Proyección del volumen útil a 90 días — código propio (`site/proyeccion.py`)
+
+**Qué es.** Una proyección estadística del volumen útil de El Quimbo que parte del último
+volumen estimado con radar. No es un pronóstico hidrológico: no usa pronóstico del tiempo
+ni el modelo VIC, y repite el comportamiento histórico conjunto de lluvias y operación.
+Se eligió así porque VIC aún no está calibrado (KGE mensual 0,21, pico desfasado ~3 meses)
+y el plugin de pronóstico de RAT está roto (CHIRPS-GEFS); un pronóstico basado en ellos
+sería peor que este.
+
+**Mediana (análogos de cambio de volumen).** Con t0 la última fecha de radar y V0 su
+volumen satelital, para cada año y de operación (desde `proyeccion_analogos_desde` = 2016,
+primer año completo con El Quimbo lleno) se toma, de XM, la trayectoria
+
+    ΔV_y(k) = V_y(a + k) − V_y(a),   a = mismo día del año que t0,  k = 0..90
+
+y la proyección del año y es clip(V0 + ΔV_y(k), 0, capacidad útil actual). La mediana
+entre años es la línea central. Se exige ≥ 5 años; un año se descarta si le falta el
+dato inicial o más del 10 % de los días (los huecos menores se interpolan).
+29 de febrero → 28 de febrero.
+
+**Banda P10–P90 (calibrada con errores).** Con solo ~10 análogos, los cuantiles directos
+entre años dan una banda demasiado estrecha: en la evaluación, P10–P90 de los análogos
+contuvo el valor real el 52–68 % de las veces en lugar del 80 %. Por eso la banda es
+mediana + cuantiles 10 y 90 de los errores (obs XM − mediana) observados en la evaluación
+retrospectiva, por horizonte k. Como los inicios de la evaluación son fechas de radar,
+la banda incluye tanto el error del satélite (en k = 0) como el del método.
+
+**Evaluación retrospectiva.** Inicios: todas las fechas de radar desde 2017 cuya ventana
+de 90 días tiene datos XM (289 inicios). Cada inicio excluye su propio año como análogo
+(no usa su propio futuro); sí usa años posteriores, que en operación real no existirían,
+lo que hace la evaluación algo optimista. Referencia: persistencia (V(t0+k) = V0 satelital).
+Habilidad = 1 − RMSE/RMSE_persistencia. Cobertura: los cuantiles se estiman sin el año
+del inicio evaluado.
+
+| Horizonte | RMSE proyección | RMSE persistencia | Habilidad | Cobertura P10–P90 |
+|---|---|---|---|---|
+| 15 d | 155 Mm³ | 169 Mm³ | 0,08 | 78 % |
+| 30 d | 202 Mm³ | 236 Mm³ | 0,15 | 80 % |
+| 60 d | 287 Mm³ | 358 Mm³ | 0,20 | 79 % |
+| 90 d | 353 Mm³ | 449 Mm³ | 0,21 | 79 % |
+
+(Capacidad útil ≈ 2.288 Mm³: el RMSE a 90 días equivale a ~15 % de la capacidad.)
+
+**Alternativa descartada: balance con aportes análogos y salida constante.**
+V0 + Σ(I_y − Ō_30)·0,0864, con Ō_30 la salida media de los 30 días previos. Habilidad
+negativa (−0,04 a −0,39): la salida real cambia con la operación y mantenerla constante
+acumula error. El balance de XM sí cierra (r diario 0,94, mensual 0,96; sesgo
+−0,8 Mm³/día, probablemente evaporación y pérdidas), así que el problema es el supuesto
+de operación, no los datos. Script: `analisis/proyeccion_backtest.py`.
+
+**Qué cambiar y dónde.**
+- Años análogos: `proyeccion_analogos_desde` en `config/embalses.json`.
+- Horizonte y horizontes de la tabla: `HORIZONTE`, `HORIZONTES_TABLA` en `site/proyeccion.py`.
+- Mejoras previstas: ponderar análogos por fase ENSO (ONI) del año; usar aportes de VIC
+  calibrado con lluvia pronosticada para los primeros 15 días; escenarios de operación
+  explícitos (salida = turbinado mínimo / máximo) una vez se tenga la regla de operación.
 
 ---
 
@@ -497,9 +555,29 @@ del modelo? Lluvia mensual media 2022-01 a 2025-08 sobre la subcuenca de El Quim
 
 ---
 
+## 2026-12-29 — Proyección de volumen a 90 días (El Quimbo)
+
+**Motivo.** El usuario señaló que la página no proyectaba el agua a partir de lo observado
+por satélite, que es parte del objetivo.
+
+**Hecho.**
+- Verificada la primera corrida programada (06:00): terminó sin errores con «Sin días
+  nuevos», lo esperado.
+- README y recuadro «About» del repositorio con el enlace a la página.
+- Evaluación de tres métodos (persistencia, análogos de ΔV, balance con salida constante);
+  se eligió análogos de ΔV con banda calibrada por errores. Detalle, fórmulas y tabla de
+  evaluación en M10.
+- Nueva gráfica en la página: XM, volumen de radar, mediana proyectada y banda P10–P90
+  hasta 90 días después de la última fecha de radar, con la tabla de evaluación.
+- Primera proyección (inicio 2026-12-17, 1.843 Mm³): mediana 1.356 Mm³ al 2027-03-17
+  (59 % de la capacidad útil), banda 916–1.773 Mm³. El descenso refleja la temporada
+  seca de enero–marzo en los años 2016–2025.
+- Se actualiza sola: se recalcula en cada publicación diaria con la última fecha de radar.
+
 ## Pendientes
 
-- Registrar la tarea programada en Windows y verificar la primera corrida automática.
+- Verificar la primera corrida automática con un día nuevo (2026-12-30).
+- Proyección: ponderar análogos por ENSO y probar inicio con XM para los demás embalses.
 - Calibrar VIC: flujo base y capa profunda (ver diagnóstico del 2026-12-29); comparar
   lluvia satelital con pluviómetros del IDEAM en la vertiente oriental.
 - Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).
