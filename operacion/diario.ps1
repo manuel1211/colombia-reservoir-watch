@@ -17,7 +17,7 @@ try {
     git -C $repo add data/rat
     git -C $repo diff --cached --quiet
     if ($LASTEXITCODE -ne 0) {
-        git -C $repo commit --quiet -m "Datos RAT al $($hoy.AddDays(-4).ToString('yyyy-MM-dd'))"
+        git -C $repo commit --quiet -m "Datos RAT al $($hoy.AddDays(-3).ToString('yyyy-MM-dd'))"
         git -C $repo push --quiet
         if ($LASTEXITCODE -ne 0) { throw "Falló el push ($LASTEXITCODE)" }
     } else { Write-Output 'Sin cambios en data/rat' }
