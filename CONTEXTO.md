@@ -1,6 +1,6 @@
 # Contexto para retomar el trabajo
 
-Estado al **2026-12-29, ~00:45 (hora de Colombia)**. Este archivo dice dónde está todo, qué
+Estado al **2026-12-29, ~05:30 (hora de Colombia)**. Este archivo dice dónde está todo, qué
 estaba corriendo y cómo retomarlo si el equipo se apaga. La historia completa, los métodos
 y la justificación de cada decisión están en [`BITACORA.md`](BITACORA.md); la operación
 diaria en [`operacion/README.md`](operacion/README.md).
@@ -42,8 +42,9 @@ usuario), NASA Earthdata (archivo `_netrc` del usuario), GitHub (`gh`, cuenta
 | Proceso | Estado | Si se interrumpió |
 |---|---|---|
 | Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetirla exige `spin_up: true` y fechas fijas en una copia de la configuración (no en la operativa): ver `operacion/config/` |
-| Descarga IMERG 2013-07-20 a 2019-07-19 (para ampliar a 2016) | En curso | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
-| Proceso que mantiene despierto el PC (10 h desde ~00:30) | En curso | No hace falta retomarlo |
+| Descarga IMERG 2013-07-20 a 2019-07-19 | Terminada, sin faltantes | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
+| Proceso que mantiene despierto el PC (10 h desde ~00:30) | Termina ~10:30 | No hace falta retomarlo |
+| Corrida 2016–2021 (`~/crw_hist`, aparte de la operativa) | Terminada y exportada | `~/crw_hist/run_hist.sh`; exportar con `rat_export.py <final_outputs> 2016-01-01 2021-12-31` |
 
 Archivos que la corrida necesita y que no crea RAT (copias en el repositorio):
 - `operacion/aec/6929_El_Quimbo.csv` → `~/crw/data/magdalena/basins/alto_magdalena/post_processing/post_processing_gee_aec/`
@@ -68,8 +69,7 @@ y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer
 1. Verificar las corridas automáticas de los próximos días (commits «Datos RAT al …»).
 2. Calibrar VIC (flujo base y capa profunda; ver diagnóstico de estacionalidad en la
    bitácora) y comparar lluvia satelital con pluviómetros del IDEAM.
-3. Ampliar la serie a 2016–2026 (corrida histórica aparte, sin tocar la operativa).
-4. Salidas con ΔS mensual del radar; viento real (ERA5, requiere cuenta Copernicus del
+3. Salidas con ΔS mensual del radar; viento real (ERA5, requiere cuenta Copernicus del
    usuario); ruta de CHIRPS-GEFS para pronóstico; otros embalses.
 
 ## 6. Hallazgos que condicionan todo

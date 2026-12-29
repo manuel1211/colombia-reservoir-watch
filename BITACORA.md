@@ -18,7 +18,7 @@ Documentos relacionados:
 |---|---|---|
 | Página pública | En línea, se publica a diario 08:00 COT | https://manuel1211.github.io/colombia-reservoir-watch/ |
 | Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
-| RAT, piloto Alto Magdalena (El Quimbo, Betania) | Corrida 2022–2026 completa y publicada; volumen satelital de El Quimbo validado (NSE 0,81 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
+| RAT, piloto Alto Magdalena (El Quimbo, Betania) | 2016–2026 publicado; operación diaria activa; volumen satelital de El Quimbo validado (NSE 0,86 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
 | Calibración hidrológica | Pendiente | — |
 | Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
 
@@ -202,8 +202,10 @@ En fechas comunes, con o = observado (XM) y s = simulado (RAT), n ≥ 10:
   **Por qué un desplazamiento y no una regresión:** la curva ya da la variación de
   volumen; lo único desconocido es el cero (volumen bajo el fondo de la curva frente al
   cero del volumen útil de XM). Se probó también V_xm = a + b·V_curva: en validación
-  rindió peor (NSE 0,69 frente a 0,81), es decir, la pendiente ajustada no generaliza.
-  La mediana resiste valores atípicos del radar. c = −490,7 Mm³ (2026-12-29).
+  rindió peor (NSE 0,69 frente a 0,81 con ajuste 2022–2024), es decir, la pendiente
+  ajustada no generaliza. La mediana resiste valores atípicos del radar. Con ajuste
+  2016–2024: c = −438,8 Mm³ (2026-12-29). Antes del ajuste se descartan compuestos de
+  radar con |z| > 3 (regla de RAT).
   **Cambiar:** fecha de corte o tipo de ajuste en `site/build_site.py`.
 - **Por qué radar y no TMS-OS** (2026-12-29, El Quimbo 2022–2026, correlación de rangos
   de Spearman entre el área y el volumen útil de XM en las mismas fechas):
@@ -452,7 +454,7 @@ del modelo? Lluvia mensual media 2022-01 a 2025-08 sobre la subcuenca de El Quim
 - RAT conserva el histórico del radar: cada corrida agrega los compuestos nuevos de 12 días
   al archivo `_12d_sar.csv`.
 
-## 2026-12-29 — Ampliación del periodo a 2016 (en curso)
+## 2026-12-29 — Ampliación del periodo a 2016
 
 - Lluvia IMERG Late diaria 2013-07-20 a 2019-07-19 descargada desde Windows por IPv6 (2 191
   días, sin faltantes). La caché cubre 2013-07-20 a 2026-12-27 sin huecos.
@@ -461,8 +463,37 @@ del modelo? Lluvia mensual media 2022-01 a 2025-08 sobre la subcuenca de El Quim
   2013-10). Misma configuración, misma estación corregida y misma curva de El Quimbo.
 - **Criterio de empalme:** termina el 2021-12-31, el día antes de que empiece la corrida
   2022–2026, para no tener fechas duplicadas; la exportación solo agrega 2016–2021.
-  Sentinel-1 existe desde octubre de 2014, así que el volumen satelital cubrirá todo el
-  periodo nuevo.
+  Sentinel-1 existe desde octubre de 2014; en esta corrida el primer compuesto útil es
+  del 2016-06-11.
+- Resultado: 4 h 6 min (40 min hidrología, 3 h 25 min Earth Engine), pasos 1–14 sin
+  errores. El Quimbo usó la curva completa (sin recorte); Betania se extrapoló con fondo en
+  497 m (502 m en la corrida 2022–2026: el percentil de MERIT varía un poco entre
+  ejecuciones de Earth Engine).
+- Empalme: `rat_export.py` ahora acepta una fecha final; RAT extrapola el área TMS-OS hasta
+  2022-01-13 y sin el límite esas fechas habrían reemplazado las de la corrida 2022–2026.
+  Verificado: el diff solo agregó filas 2016–2021.
+- **Filtro de atípicos del radar** (nuevo, en `rat_export.py`): se descartan compuestos con
+  |z| > 3 sobre la serie de área, la misma regla que RAT aplica al radar antes de fusionarlo
+  (`SAR_ZSCORE_LIM` en `core/sarea/TMS.py`). Quitó 3 compuestos absurdos de El Quimbo
+  (2023-04-14: 11,6 km²; 2024-03-27: 2,7 km²; 2024-07-25: 9,2 km², con un embalse que
+  nunca bajó de ~40 km²) y 4 de Betania. Se probó también una mediana móvil de 5 compuestos
+  con tolerancia de 20 %: mismo resultado, se prefirió la regla de RAT por no introducir un
+  umbral nuevo.
+- Métricas de El Quimbo 2016–2026 (frente a XM):
+
+  | Variable | Periodo | n | NSE | KGE | PBIAS | r | RMSE |
+  |---|---|---|---|---|---|---|---|
+  | Volumen útil satelital | validación 2025–2026 | 61 | 0,86 | 0,78 | −2,7 % | 0,95 | 140 Mm³ |
+  | Volumen útil satelital | ajuste 2016–2024 | 249 | 0,92 | 0,79 | −0,9 % | 0,98 | 112 Mm³ |
+  | Aportes VIC | diario | 4 006 | −1,37 | 0,12 | −10,5 % | 0,22 | 242 m³/s |
+  | Aportes VIC | mensual | 132 | −1,13 | 0,21 | −10,4 % | 0,41 | 150 m³/s |
+  | Salidas RAT | entre fechas TMS-OS | 1 068 | −17,8 | −2,25 | +82 % | 0,01 | 574 m³/s |
+
+  Desplazamiento c = −438,8 Mm³ (antes −490,7 con 2022–2024). RMSE de validación ≈ 6 %
+  de la capacidad útil (2 288–2 360 Mm³).
+- VIC subestima el volumen de 2016–2021 (2016: 139 frente a 229 m³/s; 2018: 137 frente a
+  227) y cae casi a cero en estiaje (enero de 2016, El Niño fuerte: 7 frente a 63 m³/s):
+  mismo defecto de falta de flujo base del diagnóstico de estacionalidad.
 
 ---
 

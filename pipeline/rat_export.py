@@ -11,10 +11,10 @@ data/rat/<id>.csv con columnas:
 - cota_sar_m, vol_curva_mm3: cota y volumen sobre el fondo de la curva área-elevación,
   calculados con el área de radar (volumen = integral de la curva por trapecios)
 - aporte_m3s: caudal de entrada simulado con MetSim + VIC + ruteo (sin regulación aguas arriba)
-- salida_m3s: salida por balance (aporte - evaporación - dS)
+- salida_m3s: salida por balance de RAT (aporte - dS; RAT 3.0.19 no resta la evaporación)
 
 Uso:
-    python pipeline/rat_export.py <carpeta final_outputs>
+    python pipeline/rat_export.py <carpeta final_outputs> [desde AAAA-MM-DD] [hasta AAAA-MM-DD]
 """
 from __future__ import annotations
 
@@ -57,6 +57,13 @@ def serie_radar(final: Path, nombre_rat: str) -> list[pd.Series]:
     sar = pd.read_csv(sar_p[0], parse_dates=["time"])
     sar["time"] = sar["time"].dt.normalize()
     area = sar.groupby("time")["sarea"].mean()  # compuestos que caen el mismo día
+    # Valores atípicos: la misma regla que RAT aplica al radar antes de fusionarlo
+    # (core/sarea/TMS.py, SAR_ZSCORE_LIM = 3): se descartan áreas con |z| > 3.
+    z = (area - area.mean()) / area.std()
+    descartadas = int((z.abs() > 3).sum())
+    if descartadas:
+        print(f"{nombre_rat}: {descartadas} compuestos de radar descartados por |z| > 3")
+    area = area[z.abs() <= 3]
     aec = pd.read_csv(aec_p[0], comment="#")
     # Curva estrictamente creciente en área: para áreas repetidas, la cota más baja.
     aec = aec.groupby("area", as_index=False)["elevation"].min().sort_values("area")
@@ -71,13 +78,16 @@ def serie_radar(final: Path, nombre_rat: str) -> list[pd.Series]:
 
 
 def main() -> int:
-    if len(sys.argv) not in (2, 3):
+    if len(sys.argv) not in (2, 3, 4):
         print(__doc__)
         return 2
     final = Path(sys.argv[1])
     # Las fechas anteriores al inicio del análisis son el calentamiento (spin-up) de VIC: el
     # suelo arranca seco y los caudales no son fiables. No se exportan.
-    desde = pd.Timestamp(sys.argv[2]) if len(sys.argv) == 3 else None
+    desde = pd.Timestamp(sys.argv[2]) if len(sys.argv) >= 3 else None
+    # Fin opcional: para empalmar una corrida histórica sin pisar la corrida siguiente (RAT
+    # extrapola el área TMS-OS unos días después de la fecha final).
+    hasta = pd.Timestamp(sys.argv[3]) if len(sys.argv) == 4 else None
     cfg = json.loads((RAIZ / "config" / "embalses.json").read_text(encoding="utf-8"))
     SALIDA.mkdir(parents=True, exist_ok=True)
     for e in cfg["embalses"]:
@@ -102,8 +112,7 @@ def main() -> int:
         if not columnas:
             continue
         tabla = pd.concat(columnas, axis=1, sort=True)
-        if desde is not None:
-            tabla = tabla.loc[desde:]
+        tabla = tabla.loc[desde:hasta]
         tabla.index.name = "fecha"
         tabla = tabla.round({"area_km2": 3, "cota_m": 2, "dS_mm3": 3, "aporte_m3s": 2, "salida_m3s": 2, "evaporacion_mm": 3,
                              "area_sar_km2": 3, "cota_sar_m": 2, "vol_curva_mm3": 1})
