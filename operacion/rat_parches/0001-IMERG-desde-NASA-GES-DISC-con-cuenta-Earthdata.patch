@@ -1,0 +1,116 @@
+From fc2f130af3a0140c402796e46b3ec0eb43d5cd06 Mon Sep 17 00:00:00 2001
+From: Manuel Patarroyo <22693236+manuel1211@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:33:19 -0500
+Subject: [PATCH 1/6] IMERG desde NASA GES DISC con cuenta Earthdata
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Nueva fuente opcional de precipitación: con 'source = earthdata' en la
+sección [imerg] de secrets.ini, RAT descarga el IMERG diario V07B de
+GES DISC usando ~/.netrc y lo convierte al GeoTIFF global de 0,1° en
+décimas de mm que usan los archivos GIS de PPS. Sin esa opción, el
+comportamiento no cambia.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0163MeGfYUqtz8YpZHxZkcjU
+---
+ src/rat/data_processing/newdata.py | 75 ++++++++++++++++++++++++++++++
+ 1 file changed, 75 insertions(+)
+
+diff --git a/src/rat/data_processing/newdata.py b/src/rat/data_processing/newdata.py
+index 0f846c0..236681d 100644
+--- a/src/rat/data_processing/newdata.py
++++ b/src/rat/data_processing/newdata.py
+@@ -88,6 +88,79 @@ def _get_cmd_precip_download(outputpath,link,version,secrets):
+         ]
+     return cmd
+ 
++# --- Colombia Reservoir Watch, 2026-12-28 -------------------------------------
++# Alternative IMERG source: NASA GES DISC with an Earthdata login (~/.netrc),
++# selected with `source = earthdata` in the [imerg] section of secrets.ini.
++# The daily NetCDF (mm/day, dims time-lon-lat) is converted to the same
++# north-up global 0.1 deg GeoTIFF in 0.1 mm units that the PPS GIS files use,
++# so process_precip() keeps working unchanged.
++GESDISC_IMERG = {
++    "IMERG-LATE": ("GPM_3IMERGDL.07", "3B-DAY-L"),
++    "IMERG-EARLY": ("GPM_3IMERGDE.07", "3B-DAY-E"),
++}
++
++
++def _uses_earthdata(secrets):
++    try:
++        return secrets["imerg"].get("source", "pps").strip().lower() == "earthdata"
++    except (KeyError, AttributeError):
++        return False
++
++
++def _gesdisc_link(date, version):
++    collection, prefix = GESDISC_IMERG.get(version, GESDISC_IMERG["IMERG-LATE"])
++    return (f"https://gpm1.gesdisc.eosdis.nasa.gov/data/GPM_L3/{collection}/{date:%Y}/{date:%m}/"
++            f"{prefix}.MS.MRG.3IMERG.{date:%Y%m%d}-S000000-E235959.V07B.nc4")
++
++
++def _download_gesdisc_tif(date, version, outputpath):
++    """Download one GES DISC daily IMERG file and write it as a PPS-style GeoTIFF. Returns True on success."""
++    import xarray as xr
++    netrc = os.environ.get("NETRC", os.path.expanduser("~/.netrc"))
++    with tempfile.TemporaryDirectory() as tmp:
++        nc_path = os.path.join(tmp, "imerg.nc4")
++        cmd = ["curl", "-s", "-f", "-L", "--netrc-file", netrc,
++               "-c", os.path.join(tmp, "cookies"), "-b", os.path.join(tmp, "cookies"),
++               "-o", nc_path, _gesdisc_link(date, version)]
++        if subprocess.run(cmd).returncode != 0 or not os.path.exists(nc_path):
++            return False
++        with xr.open_dataset(nc_path) as ds:
++            p = ds["precipitation"].isel(time=0).transpose("lat", "lon").sortby("lat", ascending=False)
++            p = (p * 10.0).fillna(-9999.0).astype("float32")
++            p = p.rename({"lat": "y", "lon": "x"}).rio.write_crs("EPSG:4326").rio.write_nodata(-9999.0)
++            p.rio.to_raster(outputpath)
++    return True
++
++
++def download_precip_earthdata(date, version, outputpath, interpolate=True):
++    if os.path.exists(outputpath):
++        return "SKIPPED"
++    version = _determine_precip_version(date)
++    log.debug("Downloading precipitation from GES DISC: %s (%s)", date.strftime('%Y-%m-%d'), version)
++    if _download_gesdisc_tif(date, version, outputpath):
++        return "SUCCESS"
++    if not interpolate:
++        return "NOT_FOUND"
++    base = ('').join(outputpath.split('.')[:-1])
++    pre, post = base + '_pretemp.tif', base + '_posttemp.tif'
++    ok_pre = _download_gesdisc_tif(date - timedelta(days=1), _determine_precip_version(date - timedelta(days=1)), pre)
++    ok_post = _download_gesdisc_tif(date + timedelta(days=1), _determine_precip_version(date + timedelta(days=1)), post)
++    try:
++        if ok_pre and ok_post:
++            ((rxr.open_rasterio(pre) + rxr.open_rasterio(post)) / 2).rio.to_raster(outputpath)
++        elif ok_pre or ok_post:
++            shutil.copy(pre if ok_pre else post, outputpath)
++        else:
++            log.warning(f"Precipitation not available from GES DISC for {date:%Y-%m-%d} or neighbours.")
++            return "INTERPOLATION_FAILED"
++        return "INTERPOLATED"
++    finally:
++        for f in (pre, post):
++            if os.path.isfile(f):
++                os.remove(f)
++# ------------------------------------------------------------------------------
++
++
+ def download_precip(date, version, outputpath, secrets, interpolate=True):
+     """
+     Parameters:
+@@ -106,6 +179,8 @@ def download_precip(date, version, outputpath, secrets, interpolate=True):
+     =======
+     TODO: Add ability to select either CHIRPS or IMERG data
+     """
++    if _uses_earthdata(secrets):
++        return download_precip_earthdata(date, version, outputpath, interpolate)
+     STATUS = "STARTED"
+     if not(os.path.exists(outputpath)):
+         link,version_ = _determine_precip_link_and_version(date)
+-- 
+2.56.1.windows.2
+

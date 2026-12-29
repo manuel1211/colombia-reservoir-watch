@@ -1,0 +1,66 @@
+From c81beef4a29be4425d1328021abcc0ebc6d93dba Mon Sep 17 00:00:00 2001
+From: Manuel Patarroyo <22693236+manuel1211@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:33:22 -0500
+Subject: [PATCH 5/6] GES DISC: probar versiones menores V07B, V07C y V07D
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Desde el 2026-03-03 GES DISC publica IMERG diario como V07C. La caché
+conserva el nombre V07B para no duplicar archivos.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0163MeGfYUqtz8YpZHxZkcjU
+---
+ src/rat/data_processing/newdata.py | 21 ++++++++++++++-------
+ 1 file changed, 14 insertions(+), 7 deletions(-)
+
+diff --git a/src/rat/data_processing/newdata.py b/src/rat/data_processing/newdata.py
+index 1f821e8..2723cee 100644
+--- a/src/rat/data_processing/newdata.py
++++ b/src/rat/data_processing/newdata.py
+@@ -136,27 +136,34 @@ def _fetch_gesdisc_nc(date, version, dst):
+     One persistent Earthdata cookie jar is shared by all downloads (as GES DISC asks), and
+     failures are retried with growing pauses so parallel workers do not hammer the server.
+     """
+-    link = _gesdisc_link(date, version)
+     query, tag = _gesdisc_subset_query()
+-    if query:
+-        link = link.replace("/data/GPM_L3/", "/opendap/GPM_L3/") + ".nc4?" + query
++    # The cache name always says V07B; on the server the minor version changes (V07C since 2026-03-03).
+     name = os.path.basename(_gesdisc_link(date, version)) + tag
+     cache = os.environ.get("IMERG_NC_CACHE")
+     if cache and os.path.exists(os.path.join(cache, name)):
+         shutil.copy(os.path.join(cache, name), dst)
+         return True
++    links = []
++    for minor in "BCD":
++        link = _gesdisc_link(date, version).replace(".V07B.", f".V07{minor}.")
++        if query:
++            link = link.replace("/data/GPM_L3/", "/opendap/GPM_L3/") + ".nc4?" + query
++        links.append(link)
+     netrc = os.environ.get("NETRC", os.path.expanduser("~/.netrc"))
+     cookies = os.path.expanduser("~/.urs_cookies")
+     for attempt in range(4):
+-        cmd = ["curl", "-s", "-f", "-L", "--max-time", "300", "--netrc-file", netrc,
+-               "-c", cookies, "-b", cookies, "-o", dst, link]
+-        code = subprocess.run(cmd).returncode
++        for link in links:
++            cmd = ["curl", "-s", "-f", "-L", "--max-time", "300", "--netrc-file", netrc,
++                   "-c", cookies, "-b", cookies, "-o", dst, link]
++            code = subprocess.run(cmd).returncode
++            if code != 22:  # 22 = HTTP error (e.g. 404): try the next minor version
++                break
+         if code == 0 and os.path.exists(dst):
+             if cache:
+                 os.makedirs(cache, exist_ok=True)
+                 shutil.copy(dst, os.path.join(cache, name))
+             return True
+-        if code == 22:  # HTTP error such as 404: the file does not exist, do not retry
++        if code == 22:  # not found under any minor version: do not retry
+             return False
+         time.sleep(15 * (attempt + 1))
+     log.warning(f"GES DISC unreachable for {date:%Y-%m-%d} after retries (curl exit {code}).")
+-- 
+2.56.1.windows.2
+

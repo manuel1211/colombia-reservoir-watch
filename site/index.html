@@ -86,7 +86,7 @@ a { color: var(--series-1); }
 <body class="viz-root">
 <main>
   <h1>Colombia Reservoir Watch</h1>
-  <div class="muted">Estado diario de embalses colombianos con datos oficiales de XM. Último dato: <strong id="actualizado">…</strong></div>
+  <div class="muted">Estado diario de embalses colombianos con datos oficiales de XM y, en el piloto del Alto Magdalena, estimaciones satelitales con RAT. Último dato XM: <strong id="actualizado">…</strong></div>
 
   <div id="mapa" class="panel" role="region" aria-label="Mapa de embalses"></div>
   <div id="tarjetas" class="tarjetas"></div>
@@ -117,6 +117,31 @@ a { color: var(--series-1); }
     <div id="g-caudal" class="plot"></div>
   </div>
 
+  <section id="satelite" hidden>
+    <h2>Estimaciones satelitales y modelación (RAT)</h2>
+    <p class="small muted" id="sat-intro"></p>
+    <div class="grafica panel">
+      <h3>Área inundada observada por satélite (km²)</h3>
+      <p class="small muted">Landsat 7/8/9, Sentinel-2 y Sentinel-1 procesados en Google Earth Engine (método TMS-OS de RAT). Cada punto es una fecha con imagen útil.</p>
+      <div id="g-area" class="plot"></div>
+    </div>
+    <div class="grafica panel">
+      <h3>Cambio de almacenamiento acumulado (Mm³)</h3>
+      <p class="small muted">Desde la primera fecha satelital del periodo: RAT (área satelital + curva área-elevación del DEM) frente a la diferencia de volumen útil reportada a XM.</p>
+      <div id="g-ds" class="plot"></div>
+    </div>
+    <div class="grafica panel">
+      <h3>Aportes: modelo hidrológico frente a XM (m³/s)</h3>
+      <p class="small muted">RAT: lluvia IMERG + MetSim + VIC + ruteo, sin calibrar. XM: aportes reportados por el agente.</p>
+      <div id="g-aporte-rat" class="plot"></div>
+    </div>
+    <div class="panel" style="padding:8px 12px; margin-top:12px">
+      <h3 style="font-size:15px; margin:4px 0">Qué tan bien coincide RAT con XM</h3>
+      <div id="tabla-metricas"></div>
+      <p class="small muted">NSE y KGE: 1 es perfecto; por debajo de 0, el modelo explica menos que la media observada. PBIAS: sesgo de volumen (+ sobrestima). Almacenamiento: cambio entre fechas satelitales consecutivas; aportes y salidas: valores diarios.</p>
+    </div>
+  </section>
+
   <details class="panel" style="padding:8px 12px">
     <summary>Ver los últimos 30 días en tabla</summary>
     <div id="tabla"></div>
@@ -129,7 +154,9 @@ a { color: var(--series-1); }
       <li>Estado frente a lo normal: el volumen de hoy se compara con los percentiles 10 y 90 del mismo día del año en los años anteriores (mínimo 5 años de registro).</li>
       <li>Días sin registro de turbinado, vertimiento o descarga en XM se cuentan como cero desde la primera fecha con reporte.</li>
       <li>San Rafael no reporta a XM; Peñol-Guatapé aún no tiene asignada su serie de aportes.</li>
-      <li>Fase actual: datos oficiales. Las estimaciones satelitales de área, cota y caudales con el Reservoir Assessment Tool (RAT, Universidad de Washington) se incorporarán empezando por El Quimbo.</li>
+      <li>Piloto satelital: El Quimbo y Betania, con el <a href="https://github.com/UW-SASWE/RAT">Reservoir Assessment Tool</a> (RAT, Universidad de Washington) en una versión adaptada (lluvia IMERG desde NASA GES DISC, corrección de la ubicación de El Quimbo en la red de drenaje).</li>
+      <li>El modelo hidrológico aún no está calibrado: acierta el volumen anual de aportes, pero ubica el pico en marzo-abril cuando el observado ocurre en junio-julio. Úsese como referencia, no como pronóstico.</li>
+      <li>El viento de NCEP/NCAR Reanalysis 1 dejó de publicarse el 17 de marzo de 2026; desde esa fecha RAT usa el viento medio del mismo día del año.</li>
     </ul>
     Fuente: <a href="https://github.com/EquipoAnaliticaXM/API_XM">API de XM</a> · Ubicaciones: © colaboradores de OpenStreetMap · Datos generados <span id="generado"></span> UTC.
   </div>
@@ -254,7 +281,36 @@ function dibujar() {
   for (let i = n - 1; i >= Math.max(0, n - 30); i--) {
     filas.push(`<tr><td>${x[i]}</td><td>${fmt(s.volumen_util_pct[i])}</td><td>${fmt(s.volumen_util_mm3[i])}</td><td>${fmt(s.aporte_m3s[i])}</td><td>${fmt(s.salida_m3s[i])}</td></tr>`);
   }
+  dibujarSatelite(i0);
+
   document.getElementById('tabla').innerHTML = `<table><thead><tr><th>Fecha</th><th>Volumen útil (%)</th><th>Volumen útil (Mm³)</th><th>Aportes (m³/s)</th><th>Salidas (m³/s)</th></tr></thead><tbody>${filas.join('')}</tbody></table>`;
+}
+
+function dibujarSatelite(i0) {
+  const s = serieActual, sat = s.satelite, sec = document.getElementById('satelite');
+  sec.hidden = !sat;
+  if (!sat) return;
+  document.getElementById('sat-intro').textContent = `Periodo modelado: ${sat.inicio} a ${sat.fin}. Se actualiza a diario desde un equipo local que corre RAT.`;
+  const ini = s.fechas[i0];
+  const j0 = Math.max(0, sat.fechas.findIndex(d => d >= ini));
+  const xs = sat.fechas.slice(j0), xd = s.fechas.slice(i0);
+  const lay = (extra = {}) => layoutBase(Object.assign({ xaxis: Object.assign(layoutBase().xaxis, { range: [ini < sat.inicio ? sat.inicio : ini, s.fechas[s.fechas.length - 1]] }) }, extra));
+  Plotly.react('g-area', [{ x: xs, y: sat.area_km2.slice(j0), type: 'scatter', mode: 'lines+markers', name: 'Área satelital', line: { color: css('--series-1'), width: 1.5 }, marker: { size: 8, color: css('--series-1'), line: { color: css('--surface-1'), width: 2 } }, hovertemplate: '%{y:,.2f} km²' }],
+    lay({ showlegend: false }), CONFIG);
+  Plotly.react('g-ds', [
+    { x: xs, y: sat.dV_acum_xm_mm3.slice(j0), type: 'scatter', mode: 'lines', name: 'XM (volumen útil)', line: { color: css('--series-1'), width: 2 }, hovertemplate: '%{y:,.1f} Mm³' },
+    { x: xs, y: sat.dS_acum_rat_mm3.slice(j0), type: 'scatter', mode: 'lines+markers', name: 'RAT (satélite)', line: { color: css('--series-2'), width: 2 }, marker: { size: 8, color: css('--series-2'), line: { color: css('--surface-1'), width: 2 } }, hovertemplate: '%{y:,.1f} Mm³' },
+  ], lay(), CONFIG);
+  Plotly.react('g-aporte-rat', [
+    { x: xd, y: s.aporte_m3s.slice(i0), type: 'scatter', mode: 'lines', name: 'XM', line: { color: css('--series-1'), width: 2 }, hovertemplate: '%{y:,.1f}' },
+    { x: xd, y: sat.aporte_rat_m3s.slice(i0), type: 'scatter', mode: 'lines', name: 'RAT (VIC sin calibrar)', line: { color: css('--series-2'), width: 2 }, hovertemplate: '%{y:,.1f}' },
+  ], lay({ yaxis: Object.assign(layoutBase().yaxis, { rangemode: 'tozero' }) }), CONFIG);
+  const nombres = { almacenamiento: 'Cambio de almacenamiento', aporte: 'Aportes', salida: 'Salidas' };
+  const filas = Object.entries(nombres).map(([k, t]) => {
+    const m = sat.metricas[k];
+    return m ? `<tr><td>${t}</td><td>${fmt(m.n, 0)}</td><td>${fmt(m.nse, 2)}</td><td>${fmt(m.kge, 2)}</td><td>${fmt(m.pbias)} %</td><td>${fmt(m.r, 2)}</td></tr>` : `<tr><td>${t}</td><td colspan="5" class="muted">Sin datos suficientes</td></tr>`;
+  });
+  document.getElementById('tabla-metricas').innerHTML = `<table><thead><tr><th>Variable</th><th>n</th><th>NSE</th><th>KGE</th><th>PBIAS</th><th>r</th></tr></thead><tbody>${filas.join('')}</tbody></table>`;
 }
 
 document.querySelectorAll('.boton[data-rango]').forEach(b => b.onclick = () => {

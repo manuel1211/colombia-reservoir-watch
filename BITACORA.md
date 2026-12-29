@@ -1,0 +1,343 @@
+# Bitácora de Colombia Reservoir Watch
+
+Registro cronológico de lo que se hizo, con qué datos, qué se decidió y por qué. Sirve para
+reconstruir el sistema, como metadato de los productos publicados y como contexto antes de
+cambiar algo. Cada entrada indica fecha, qué se hizo, por qué y el resultado. Las
+credenciales nunca se escriben aquí.
+
+Documentos relacionados:
+- Evaluación técnica inicial (RAT, fuentes de datos, piloto, arquitectura, plan por fases):
+  documento «Colombia Reservoir Watch: evaluación técnica de RAT» (Claude Docs).
+- Operación diaria local: [`operacion/README.md`](operacion/README.md).
+
+---
+
+## Estado actual (resumen vivo)
+
+| Componente | Estado | Dónde |
+|---|---|---|
+| Página pública | En línea, se publica a diario 08:00 COT | https://manuel1211.github.io/colombia-reservoir-watch/ |
+| Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
+| RAT, piloto Alto Magdalena (El Quimbo, Betania) | Hidrología 2022–2026 lista; área satelital de El Quimbo en curso | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
+| Calibración hidrológica | Pendiente | — |
+| Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
+
+Decisiones vigentes:
+1. Sitio estático en GitHub Pages, construido por GitHub Actions.
+2. RAT corre en el PC del usuario (no en la nube) y sube solo series finales.
+3. Piloto: cuenca del Alto Magdalena hasta Betania (contiene El Quimbo y Betania).
+
+---
+
+## Métodos y criterios
+
+Cada criterio indica de dónde sale (código de RAT 3.0.19, código propio o decisión) y dónde
+cambiarlo. Las rutas de RAT son relativas a `src/rat/` del clon local.
+
+### M1. Datos oficiales (XM) y estado del embalse — código propio
+
+- **Volumen útil (%)** = `VoluUtilDiarMasa / CapaUtilDiarMasa × 100`, ambos del mismo día.
+  Se usa la capacidad útil de ese día porque XM la ha cambiado en el tiempo; con una
+  capacidad fija, los porcentajes antiguos quedarían sesgados. (`site/build_site.py`)
+- **Salidas (m³/s)** = (turbinado + vertimiento + descargas) [m³/día] / 86 400. XM no
+  publica filas para días sin un componente, así que esos días cuentan como 0 desde la
+  primera fecha en que el embalse reporta alguno (antes de esa fecha, sin dato). Supuesto:
+  ausencia de fila = 0 m³; podría subestimar si XM omite datos por error.
+- **Aportes (m³/s)**: `AporCaudal` del río asociado al embalse; la referencia es
+  `AporCaudalMediHist` (media histórica que publica XM). Peñol no tiene río asignado aún.
+- **Estado frente a lo normal**: para el día del año d se calculan los percentiles
+  P10, P50 y P90 del volumen útil (%) de todos los años anteriores al año en curso, con un
+  mínimo de 5 años (`MIN_ANIOS_CLIMATOLOGIA`); se descarta el 29-feb.
+  Bajo: % ≤ P10; Alto: % ≥ P90; Normal: entre ambos.
+  **Por qué P10/P90:** son umbrales no paramétricos (no suponen normalidad, que no se
+  cumple en series acotadas 0–100 %) y corresponden a «1 de cada 10 años». Para un criterio
+  más estricto usar P5/P95; con registros cortos (El Quimbo desde 2015) los percentiles
+  son inestables.
+- **Cambio en 7 días** (puntos porcentuales) = % hoy − % hace 7 días.
+- **Aportes en 7 días (% de la media)** = media de `AporCaudal` en 7 días / media de
+  `AporCaudalMediHist` en los mismos días × 100.
+- **Actualización**: cada día se piden de nuevo los últimos 10 días (`DIAS_REVISION`)
+  porque XM corrige datos recientes; el dato nuevo reemplaza al anterior en ese tramo.
+
+### M2. Lluvia: IMERG — RAT + adaptación propia
+
+- Producto: GPM IMERG Late Run, diario, V07 (V07B hasta 2026-03-02, V07C desde
+  2026-03-03), malla 0,1°. RAT usa Early (latencia ~4 h) para los 2 días más recientes y
+  Late (~14 h, mejor calibrado) para fechas más antiguas (`_determine_precip_version`).
+- Conversión: el NetCDF de GES DISC trae mm/día con ejes (tiempo, lon, lat); se transpone
+  a (lat, lon), se ordena de norte a sur y se multiplica por 10 para reproducir las
+  décimas de mm del GeoTIFF de PPS, porque `process_precip` multiplica por 0,1 después.
+  Verificado: el recorte OPeNDAP coincide exactamente con el archivo global.
+- Remuestreo a la malla del modelo (0,0625°) con `gdalwarp` dentro del recuadro de la cuenca.
+- Días faltantes: promedio del día anterior y el siguiente; si falta uno, se copia el otro.
+- Ventana de descarga: lon −77,0 a −75,0, lat 1,2 a 3,4 (cubre la cuenca, de −76,63 a
+  −75,34 y de 1,56 a 3,05, con margen de al menos una celda del modelo).
+
+### M3. Temperatura y viento — RAT + adaptación propia
+
+- Tmax/Tmin: NOAA CPC Global Temperature (0,5°, diario).
+- Viento: NCEP/NCAR Reanalysis 1, componentes u y v a 10 m, 6-horario → media diaria.
+- **Relleno climatológico** (propio, por el fin de R1 el 2026-03-17): para cada día sin
+  dato, u(d) = media de u el mismo día del año en todos los años completos descargados
+  (hoy 2019–2025; se excluyen años ya rellenados para no promediar relleno con relleno).
+  Si el día 366 no tiene suficientes años bisiestos, se usa el último día disponible.
+  **Efecto esperado:** pierde la variabilidad diaria del viento; afecta sobre todo la
+  evaporación (término aerodinámico de Penman) y poco a los caudales. **Cambiar:** con
+  una fuente real (ERA5 vía CDS, o análisis GFS) reemplazando `_complete_wind_year` en
+  `data_processing/newdata.py`.
+
+### M4. Modelo hidrológico: MetSim + VIC + ruteo — RAT
+
+- MetSim desagrega la meteorología diaria a subdiaria (radiación, humedad, presión).
+- VIC 5 (imagen) a 0,0625° (~6,9 km) con parámetros de suelo y vegetación globales de RAT
+  para Sudamérica (`samerica_params.nc`), **sin calibrar**.
+- *Spin-up*: RAT corre VIC 800 días antes de la fecha de inicio para que la humedad del
+  suelo y el agua subterránea no dependan del estado inicial (`rat_basin.py`).
+- Ruteo: modelo de Lohmann (VIC routing) con velocidad 1,5 m/s, difusión 800 m²/s e
+  hidrograma unitario de RAT (`params/routing/`). Salida en pies³/s; RAT multiplica por
+  0,028316847 para m³/s.
+- **Criterio de ubicación de la presa en la red** (propio): RAT asigna la estación a la
+  celda que contiene la coordenada de la presa. Se aceptó una ubicación si el área de
+  drenaje de la celda difiere menos de ~5 % del área aguas arriba de HydroBASINS nivel 12
+  en el mismo punto; si no, se mueve a la celda vecina (radio 2 celdas) cuya área mejor
+  coincide. El Quimbo: 11 754 → 6 725 km² (referencia 6 666); Betania: 13 253 (ref. 13 314).
+  Las áreas se calcularon acumulando celdas con la dirección de flujo D8 de RAT
+  (`global_drt_flow_16th.tif`), con área de celda = (111,32 km × 0,0625)² × cos(lat).
+
+### M5. Área inundada por satélite: TMS-OS — RAT
+
+- Ópticos (Landsat 5/7/8/9, Sentinel-2): dentro del polígono GRanD ampliado 500 m (`BUFFER_DIST`), se
+  clasifica cada imagen con k-means en cascada (`ee.Clusterer.wekaCascadeKMeans`, 2 a 7
+  grupos, entrenado con hasta 5 000 píxeles) sobre NDWI, MNDWI y SWIR2; el grupo de agua
+  es el de mayor índice de agua medio. Si no hay suficientes píxeles para entrenar,
+  umbral NDWI ≥ 0,3 (`NDWI_THRESHOLD`). Los píxeles bajo nube se corrigen con la
+  ocurrencia de agua de JRC Global Surface Water (`JRC/GSW1_4`): se marcan como agua los
+  píxeles enmascarados cuya ocurrencia supera un umbral derivado de la parte visible
+  (método de Zhao y Gao, sufijo `zhao_gao` en los archivos; la clasificación sigue a
+  Cordeiro et al., sufijo `cordeiro`).
+- Se descartan escenas con nubes ≥ 90 % (`CLOUD_THRESHOLD`/`CLOUD_COVER_LIMIT`).
+  **Por qué tan permisivo:** la corrección de nubes recupera parte del área; un umbral más
+  estricto dejaría muy pocas fechas en los Andes (ver conteo de nubes 2024).
+- Radar Sentinel-1 (VV): filtro focal de 30 m, ángulos de incidencia entre 31,66° y
+  45,4°, agua = VV < −13 dB (y > −32 dB para excluir no-datos). Se eliminan valores con
+  |z| > 3 y se interpola.
+- **Fusión TMS-OS** (Trend-based Multi-Sensor Optical-SAR): la serie óptica se corrige con
+  la tendencia del área SAR en ventanas de 14 días cuando se desvía más de 5 %
+  (`AREA_DEVIATION_THRESHOLD_PCNT`); luego se suaviza con Savitzky–Golay (ventana 7,
+  orden 3). Antes de que exista SAR, se usa media móvil ponderada por (101 − % nubes),
+  ventana 3. Los vacíos se interpolan linealmente hasta 13 pasos.
+
+### M6. Curva área-elevación (AEC) y cambio de almacenamiento — RAT
+
+- AEC observada desde SRTM 1″ (`USGS/SRTMGL1_003`) en Earth Engine: para cada cota h, área
+  = número de píxeles con elevación ≤ h dentro del polígono × 900 m².
+- Bajo el agua el DEM no ve el fondo. RAT detecta el espejo de agua como el mayor salto de
+  área entre cotas consecutivas (z-score) y extrapola hacia abajo: ajusta un polinomio de
+  grado 2 (o 1 si falla) de cota en función de área, con derivada positiva y con el
+  intercepto entre el fondo de la presa y +5 m. El fondo se toma del río GRWL aguas
+  abajo o de un percentil del DEM MERIT cerca de la presa.
+  *(Corrección: en la evaluación inicial se describió como «ley de potencia»; el código
+  usa este polinomio restringido.)*
+- Para El Quimbo, SRTM (2000) es anterior al embalse (2015): se espera que la AEC
+  observada cubra todo el vaso sin extrapolar. Para Betania (1984) el DEM ve el espejo de
+  agua y se extrapola. (Por verificar en los archivos AEC de la corrida.)
+- Cota a partir del área: interpolación lineal en la AEC.
+- **ΔS entre dos fechas satelitales** (regla del trapecio):
+  ΔS = (h₁ − h₀) × (A₁ + A₀) / 2, con A en m² y h en m.
+  Supuesto: las paredes del vaso varían linealmente entre las dos cotas.
+
+### M7. Evaporación y salidas — RAT
+
+- Evaporación del embalse con Penman (Dingman):
+  E = Δ·Rn / (ρλ·(Δ+γ)) + K_E·γ·u·(e_s − e_a) / (Δ+γ), en mm/día, con
+  e_s = 0,6108·exp(17,27·T/(237,3+T)), Δ = 4098·e_s/(237,3+T)²,
+  γ = 1000·P/(0,622·2,45·10⁶), K_E = 1,26·A^−0,05 (A en km²), ρλ = 28,34 W·d/(mm·m³).
+  Rn, T, u, e_a y P vienen de las salidas de VIC/MetSim sobre el embalse.
+- **Salidas**: volumen de salida entre dos fechas satelitales =
+  Σ aportes diarios − ΔS. **En RAT 3.0.19 la evaporación está comentada en esta fórmula**
+  (`core/run_postprocessing.py`, `# - df['evap_vol']`), es decir, la salida incluye la
+  evaporación. Caudal de salida = volumen / (días × 86 400); los negativos se ponen en 0.
+  Consecuencia: errores de aportes o de ΔS pasan directo a las salidas.
+
+### M8. Validación contra XM — código propio (`site/build_site.py`)
+
+En fechas comunes, con o = observado (XM) y s = simulado (RAT), n ≥ 10:
+- NSE = 1 − Σ(s−o)² / Σ(o−ō)². 1 es perfecto; 0 equivale a predecir la media observada;
+  < 0, peor que la media.
+- KGE (Gupta et al., 2009) = 1 − √((r−1)² + (α−1)² + (β−1)²), con r = correlación,
+  α = σs/σo (variabilidad), β = μs/μo (sesgo). Se considera aceptable KGE > −0,41 (mejor
+  que la media) y bueno > 0,5, como referencia habitual en la literatura.
+- PBIAS = 100 × Σ(s−o) / Σo; positivo = sobrestima.
+- RMSE = √(media de (s−o)²), en las unidades de la variable; r de Pearson.
+- **Qué se compara:**
+  - Almacenamiento: ΔS de RAT entre fechas satelitales consecutivas frente a la
+    diferencia del volumen útil XM en esas mismas fechas. Como el volumen muerto es
+    constante, Δ(volumen útil) = Δ(volumen total); así se evita el problema de volumen
+    útil frente a total.
+  - Aportes: diarios, m³/s, frente a `AporCaudal`. Para Betania, XM reporta la cuenca
+    propia («BETANIA CP», sin lo que entrega El Quimbo), así que se compara con
+    simulado Betania − simulado El Quimbo.
+  - Salidas: diarias, frente a turbinado + vertimiento + descargas.
+- La gráfica de almacenamiento acumulado parte de 0 en la primera fecha satelital del
+  periodo con dato XM, para comparar trayectorias sin depender del volumen absoluto (RAT
+  no estima volumen absoluto).
+
+### M9. Criterios de diseño y de selección
+
+- **Piloto**: se priorizó un embalse con datos XM completos, vaso visible en el DEM
+  (llenado después de 2000), área suficiente para Landsat (70 km²) y un embalse aguas
+  abajo para la cascada. El Quimbo cumple los cuatro.
+- **Cuenca**: la mínima que contiene los embalses del piloto y su área aportante (hasta
+  Betania), con HydroBASINS nivel 12 (la mayor resolución disponible en Earth Engine).
+- **Periodo**: 2022–2026 para una primera corrida corta que incluye la sequía de El Niño
+  2023–24; se ampliará a 2016 (primer año completo de El Quimbo lleno).
+- **Latencia operativa**: 4 días, para usar solo IMERG Late (sin pronóstico GFS).
+- **Paso 11 (altimetría) omitido**: requiere cuenta AVISO, que no se tiene. SWOT
+  (Hydrocron, sin credenciales) es la alternativa a evaluar.
+
+---
+
+## 2026-12-28 — Evaluación técnica
+
+- Se clonó RAT (UW-SASWE/RAT, v3.0.19, commit b697f31) y se revisó código y documentación.
+  Licencia GPL-3.0 (el `pyproject.toml` dice MIT, inconsistente con LICENSE y setup.py).
+- Se instaló RAT en WSL2 Ubuntu con miniforge (`rat init`). Solo corre en Linux/WSL.
+- Se verificó acceso real a fuentes: API XM sin clave (24 embalses, desde 2000); datos
+  abiertos IDEAM en datos.gov.co (catálogo, nivel, precipitación; caudales medios diarios no
+  tabulares); Hydrocron/SWOT sin credenciales; catálogos STAC de Sentinel/Landsat; IMERG
+  requiere login; CHIRPS-GEFS en la ruta que usa RAT devuelve 404.
+- Nubosidad 2024 (escenas Sentinel-2 con ≤20 % nubes): Peñol 12, Guavio 8, Betania 7,
+  El Quimbo 4, Chuza 3, San Rafael 3, Urrá 0. **Por qué importa:** la serie de área
+  dependerá mucho de Sentinel-1 (radar).
+- Piloto elegido: **El Quimbo** (llenado en 2015, posterior a los DEM públicos, por lo que
+  el DEM ve el vaso vacío; Betania aguas abajo permite estudiar la cascada).
+- Hallazgo: la prueba oficial `rat test` reporta «Test Passed» aunque no genere archivos.
+
+## 2026-12-28 — Sitio diario con datos de XM
+
+- `pipeline/xm_update.py` (pydataxm 0.3.19): métricas VoluUtilDiarMasa, CapaUtilDiarMasa,
+  VolTurbMasa, VertMasa, DescMasa (Embalse) y AporCaudal, AporCaudalMediHist (Río).
+  Mapeo de nombres XM en `config/embalses.json`. San Rafael no reporta a XM (acueducto).
+- `site/build_site.py`: % de volumen útil = volumen útil / capacidad útil del mismo día;
+  salidas = turbinado + vertimiento + descargas (días sin reporte = 0 desde la primera
+  fecha con reporte); estado frente a percentiles 10/90 del mismo día del año (sin el año en
+  curso, mínimo 5 años).
+- `site/index.html`: mapa Leaflet, tarjetas, gráficas Plotly, tabla y CSV.
+- Repositorio público `manuel1211/colombia-reservoir-watch`; commits con el correo privado
+  de GitHub por decisión del usuario.
+- **Problema:** desde los servidores de GitHub la API de XM cortaba la conexión al pedir
+  2000–hoy (pydataxm lanza cientos de peticiones paralelas). Se probó con `curl` desde
+  GitHub: cada petición individual responde en <1 s. **Decisión:** guardar el histórico en
+  `data/xm/` dentro del repositorio y pedir a diario solo los últimos 10 días (XM corrige
+  datos recientes). Además, descarga por tramos anuales con reintentos para recargas.
+
+## 2026-12-28 — Credenciales y cuentas
+
+- Earth Engine: cuenta de servicio `crw-rat` en el proyecto del usuario (ya registrado en
+  Earth Engine), roles Earth Engine Resource Admin y Service Usage Consumer. La clave se
+  guarda fuera de los repositorios.
+- NASA: el usuario tiene cuenta Earthdata (no NASA PPS, que es la que espera RAT).
+- GitHub: `gh` autenticado con la cuenta del usuario.
+
+## 2026-12-28 — Adaptaciones a RAT (rama local `crw-earthdata-imerg`)
+
+Cambios hechos en el clon local; la GPL exige conservar y documentar las modificaciones.
+Copia de cada cambio en [`operacion/rat_parches/`](operacion/rat_parches/) (aplicar con
+`git am` sobre RAT v3.0.19, commit b697f31).
+
+| Commit | Cambio | Por qué |
+|---|---|---|
+| fc2f130 | IMERG desde NASA GES DISC con cuenta Earthdata (`source = earthdata` en `[imerg]`), convertido al mismo GeoTIFF global 0,1° en décimas de mm que usa PPS | El usuario no tiene cuenta PPS; evitar otra cuenta |
+| b1eaee5 | Una sola sesión Earthdata, reintentos y caché local (`IMERG_NC_CACHE`) | No saturar el servidor ni repetir descargas |
+| f8578be | `quotechar='"'` en `run_vic.py` | pandas 3 rechaza `quotechar=""`; sin esto falla la entrada del ruteo |
+| 230e660 | Recorte OPeNDAP por `IMERG_BBOX` (36 KB/día en vez de 28 MB) | Hace viable reconstruir años de historia; valores idénticos verificados |
+| c81beef | Probar versiones V07B, V07C y V07D | GES DISC publica V07C desde el 2026-03-03 |
+| 4fdd113 | Viento: días faltantes con la media por día del año de los años completos | NOAA terminó NCEP/NCAR Reanalysis 1 el 2026-03-17 (aviso PSL); RAT fallaba en el paso 1 |
+
+- Ejemplo oficial (Gunnison) tras los cambios: genera todas las salidas; aportes coinciden
+  100 % con la referencia; área, evaporación y salidas difieren (p. ej. 3 frente a 9 fechas
+  de área en Blue Mesa), atribuido a cambios en las imágenes disponibles (no verificado).
+- **Incidente:** al descomprimir los datos globales de RAT (parámetros VIC de todos los
+  continentes; Eurasia sola 57 GB) el disco virtual de WSL, que está en C:, llenó la unidad
+  y WSL se detuvo. Se conservó solo Sudamérica (`samerica_params.nc`, 11,5 GB). El archivo
+  `.vhdx` quedó en 86,5 GB aunque use ~30 GB; se puede compactar si hace falta espacio.
+- **Problema de red:** GES DISC rechazó conexiones IPv4 desde WSL tras ráfagas de
+  descargas paralelas (dos veces, menos de una hora cada vez). Por IPv6 desde Windows sí
+  responde. **Decisión:** la lluvia se descarga desde Windows, secuencialmente, a una caché
+  en `E:\Documentos\Code\RAT\rat_cache\imerg_sub`, que RAT lee.
+
+## 2026-12-28 — Configuración del piloto Alto Magdalena
+
+- Cuenca: unión de subcuencas HydroBASINS nivel 12 aguas arriba de la presa de Betania
+  (punto GRanD 2,704357 N, −75,432429), 13 254 km² (UP_AREA HydroBASINS 13 314 km²).
+  **Por qué:** la cuenca del Magdalena de RAT (260 000 km²) es innecesariamente grande; la
+  cuenca hasta Betania contiene los dos embalses y permite estudiar la cascada.
+- Embalses en GRanD v1.3: El Quimbo (ID 6929, 2015) y Betania (ID 1982, 1984), con polígono.
+- Periodo de la primera corrida: 2022-01-01 a 2026-12-25, con *spin-up* de VIC de 800 días
+  (desde 2019-10) y 90 días adicionales de meteorología. **Por qué:** cubre la sequía de
+  El Niño 2023–24 en horas en vez de días; se ampliará luego a 2016.
+- Pasos de RAT: 1–10, 12–14. Se omite el 11 (altimetría Jason-3; no hay cuenta AVISO).
+- Pronóstico desactivado (ruta de CHIRPS-GEFS rota).
+
+## 2026-12-28 — Primera revisión de la hidrología (VIC sin calibrar)
+
+- **Error de ubicación encontrado:** RAT ubica cada presa en la celda (1/16°) que contiene su
+  coordenada, sin ajustar al río. La celda de El Quimbo drenaba 11 754 km² (incluía el río
+  Páez); HydroBASINS da 6 666 km². Se movió la estación una celda aguas arriba
+  (−75,59375; 2,40625), que drena 6 725 km² (+1 %). Betania estaba bien (13 253 frente a
+  13 314 km²). Archivo: `ro/pars/basin_station_latlon.csv` de la cuenca.
+- Aportes 2022–2026 frente a XM (después de la corrección):
+
+  | Serie | Media sim. | Media XM | PBIAS | r mensual | NSE mensual |
+  |---|---|---|---|---|---|
+  | El Quimbo | 247 m³/s | 246 m³/s | +0,6 % | 0,35 | −1,25 |
+  | Betania intermedia (sim. Betania − sim. Quimbo vs. XM «BETANIA CP») | 200 | 175 | +14 % | 0,34 | −1,94 |
+
+- **Hallazgo:** el volumen anual es correcto, pero la estacionalidad no: el pico observado
+  es junio–julio (El Quimbo 413 y 385 m³/s) y el simulado marzo–abril, casi sin agua en
+  agosto–septiembre. Causas probables: IMERG subestima la lluvia orográfica que alimenta el
+  pico de mitad de año del Alto Magdalena, y los parámetros VIC globales sin calibrar tienen
+  poco almacenamiento subterráneo. **Decisión:** publicar con la advertencia explícita;
+  la calibración es la siguiente fase.
+- Nota: «BETANIA CP» de XM es el aporte de la cuenca propia (sin El Quimbo); por eso se
+  compara con la diferencia de las dos simulaciones, no con el total en Betania.
+
+## 2026-12-28 — Decisión de operación diaria
+
+- RAT completo no cabe en GitHub Actions (VIC, ~15 GB de datos, estado entre corridas).
+  **Decisión del usuario:** correrlo en su PC con una tarea programada; GitHub Actions solo
+  publica. Un servidor en la nube queda para después de validar el piloto.
+- Cadena: `operacion/diario.ps1` → lluvia (Windows, IPv6) → `operacion/diario_rat.sh`
+  (`rat run -o 4`, desde el estado de la corrida anterior) → `pipeline/rat_export.py` →
+  commit y push de `data/rat/` → GitHub Actions publica.
+- Latencia de 4 días: IMERG Late ya está disponible y RAT no necesita pronósticos GFS.
+
+## 2026-12-29 — Documentación, correcciones y trabajo nocturno
+
+- A pedido del usuario: bitácora con métodos y criterios (sección «Métodos y criterios»,
+  verificada contra el código de RAT) y `CONTEXTO.md` para retomar si el equipo se apaga.
+- **Correcciones a la evaluación inicial** (también hechas en el documento de evaluación):
+  1. La AEC se extrapola con un polinomio restringido de grado 2 o 1, no con una ley de
+     potencia.
+  2. En RAT 3.0.19 la salida es O = I − ΔS: la evaporación está comentada en el código, así
+     que la salida estimada incluye la evaporación.
+- Los cambios a RAT se exportaron como parches a `operacion/rat_parches/` y se firmaron con
+  el correo privado de GitHub (por eso cambiaron sus identificadores).
+- Sección satelital de la página preparada (`site/index.html`, `site/build_site.py`,
+  `pipeline/rat_export.py`); se muestra solo cuando existe `data/rat/<id>.csv`.
+- Trabajo nocturno lanzado: término de la corrida histórica (área de El Quimbo), descarga
+  de IMERG 2013-07 a 2019-07 para ampliar a 2016, y un proceso que evita que el PC se
+  suspenda durante 10 horas (sin cambiar la configuración de energía).
+
+---
+
+## Pendientes
+
+- Terminar la corrida histórica (área satelital de El Quimbo) y publicar la sección RAT.
+- Registrar la tarea programada en Windows y verificar la primera corrida automática.
+- Calibrar VIC (estacionalidad) y evaluar otras lluvias (CHIRPS, ERA5) para el pico de
+  junio–julio.
+- Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).
+- Corregir la ruta de CHIRPS-GEFS para el pronóstico.
+- Ampliar el periodo a 2016 y el piloto a los demás embalses.
+- Curvas área-elevación-volumen oficiales (pedir a Enel) para validar la AEC del DEM.

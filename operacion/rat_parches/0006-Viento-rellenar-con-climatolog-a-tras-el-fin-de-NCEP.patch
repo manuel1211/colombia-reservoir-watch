@@ -1,0 +1,125 @@
+From 4fdd113e236bad5004e1625b39405862d9fd9c0b Mon Sep 17 00:00:00 2001
+From: Manuel Patarroyo <22693236+manuel1211@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:33:22 -0500
+Subject: [PATCH 6/6] =?UTF-8?q?Viento:=20rellenar=20con=20climatolog=C3=AD?=
+ =?UTF-8?q?a=20tras=20el=20fin=20de=20NCEP/NCAR=20R1?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+NOAA dejó de actualizar NCEP/NCAR Reanalysis 1 el 2026-03-17
+(https://psl.noaa.gov/news/2026/r1datanotice.html). Sin esto RAT falla en
+el paso 1 para cualquier fecha posterior. Los días sin viento se rellenan
+con la media por día del año de los años completos descargados (sin contar
+años ya rellenados), y una descarga fallida conserva el archivo previo.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0163MeGfYUqtz8YpZHxZkcjU
+---
+ src/rat/data_processing/newdata.py | 69 ++++++++++++++++++++++++++++++
+ 1 file changed, 69 insertions(+)
+
+diff --git a/src/rat/data_processing/newdata.py b/src/rat/data_processing/newdata.py
+index 2723cee..dc41015 100644
+--- a/src/rat/data_processing/newdata.py
++++ b/src/rat/data_processing/newdata.py
+@@ -373,6 +373,70 @@ def download_tmin(year, outputpath):
+         else:
+             log.info(f"The tmin file has complete data for {days_in_file} days of the year. No need to download for {year}.")
+ 
++# --- Colombia Reservoir Watch, 2026-12-29 -------------------------------------
++# NCEP/NCAR Reanalysis 1 (the wind source) stopped updating on 2026-03-17
++# (https://psl.noaa.gov/news/2026/r1datanotice.html). Wind downloads may now
++# fail (e.g. a new year that will never exist) and daily wind files end early.
++# Days without wind are filled with the day-of-year mean of the complete years
++# already downloaded, and a failed download keeps the previous file.
++def _safe_wind_download(func):
++    def wrapper(year, outputpath):
++        backup = outputpath + ".bak" if os.path.exists(outputpath) else None
++        if backup:
++            shutil.copy(outputpath, backup)
++        try:
++            result = func(year, outputpath)
++            if backup and os.path.exists(backup):
++                os.remove(backup)
++            return result
++        except Exception as e:
++            log.warning(f"Wind download failed for {year} ({type(e).__name__}); keeping previous data if any.")
++            if backup:
++                shutil.move(backup, outputpath)
++            elif os.path.exists(outputpath):
++                os.remove(outputpath)
++            return None
++    return wrapper
++
++
++def _complete_wind_year(daily_dir, year):
++    """Make <daily_dir>/<year>.nc cover 1 Jan-31 Dec, filling missing days with climatology."""
++    path = os.path.join(daily_dir, f"{year}.nc")
++    days = pd.date_range(f"{year}-01-01", f"{year}-12-31", freq="D")
++    current = None
++    if os.path.exists(path):
++        with xr.open_dataset(path) as d:
++            current = d.load()
++        if current.sizes["time"] >= len(days):
++            return
++    complete = []
++    for f in sorted(os.listdir(daily_dir)):
++        if not f.endswith(".nc") or f == f"{year}.nc":
++            continue
++        with xr.open_dataset(os.path.join(daily_dir, f)) as d:
++            y = int(f.split(".")[0])
++            if d.sizes["time"] >= (366 if calendar.isleap(y) else 365) and "crw_climatology_from" not in d.attrs:
++                complete.append(d.load())
++    if not complete:
++        log.warning(f"No complete wind year to build a climatology for {year} in {daily_dir}.")
++        return
++    allyears = xr.concat(complete, dim="time")
++    clim = allyears.groupby("time.dayofyear").mean("time")
++    have = 0 if current is None else current.sizes["time"]
++    missing = days[have:]
++    doy = [min(d.dayofyear, int(clim.dayofyear.max())) for d in missing]
++    filled = clim.sel(dayofyear=doy).rename({"dayofyear": "time"}).assign_coords(time=missing)
++    out = filled if current is None else xr.concat([current, filled.astype(current[list(current.data_vars)[0]].dtype)], dim="time")
++    out.attrs["crw_climatology_from"] = f"{missing[0]:%Y-%m-%d}"
++    tmp = path + ".tmp"
++    out.to_netcdf(tmp)
++    os.replace(tmp, path)
++    log.warning(f"Wind {os.path.basename(daily_dir)} {year}: {len(missing)} days from {missing[0]:%Y-%m-%d} filled with "
++                f"day-of-year climatology of {len(complete)} complete years (NCEP R1 ended 2026-03-17).")
++# ------------------------------------------------------------------------------
++
++
++@_safe_wind_download
+ def download_uwnd(year, outputpath):
+     """
+     Parameters:
+@@ -407,6 +471,7 @@ def download_uwnd(year, outputpath):
+         else:
+             log.info(f"The uwnd file has complete data for {days_in_file} days of the year. No need to download for {year}.")
+ 
++@_safe_wind_download
+ def download_vwnd(year, outputpath):
+     """
+     Parameters:
+@@ -726,6 +791,8 @@ def process_data(basin_bounds,raw_datadir, processed_datadir, begin, end, secret
+     for uwnd_f in uwnd_files:
+         xr.open_dataset(uwnd_f).resample(time='1D').mean().to_netcdf(os.path.join(daily_datadir_uwnd, uwnd_f.split(os.sep)[-1]))
+         # xr.open_dataset(vwnd_f).resample(time='1D').mean().to_netcdf(os.path.join(vwnd_outdir, vwnd_f.split(os.sep)[-1]))
++    for year in sorted({d.year for d in required_dates}):
++        _complete_wind_year(daily_datadir_uwnd, year)
+ 
+     for date in required_dates:
+         srcpath = os.path.join(daily_datadir_uwnd, date.strftime('%Y')+'.nc')
+@@ -744,6 +811,8 @@ def process_data(basin_bounds,raw_datadir, processed_datadir, begin, end, secret
+ 
+     for vwnd_f in vwnd_files:
+         xr.open_dataset(vwnd_f).resample(time='1D').mean().to_netcdf(os.path.join(daily_datadir_vwnd, vwnd_f.split(os.sep)[-1]))
++    for year in sorted({d.year for d in required_dates}):
++        _complete_wind_year(daily_datadir_vwnd, year)
+ 
+     for date in required_dates:
+         srcpath = os.path.join(daily_datadir_vwnd, date.strftime('%Y')+'.nc')
+-- 
+2.56.1.windows.2
+

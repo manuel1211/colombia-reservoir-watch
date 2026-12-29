@@ -1,0 +1,73 @@
+From b1eaee5b64d11849b3ad01a87466d47f6e45905d Mon Sep 17 00:00:00 2001
+From: Manuel Patarroyo <22693236+manuel1211@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:33:20 -0500
+Subject: [PATCH 2/6] =?UTF-8?q?GES=20DISC:=20sesi=C3=B3n=20Earthdata=20com?=
+ =?UTF-8?q?partida,=20reintentos=20y=20cach=C3=A9=20local?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Una sola cookie jar para todas las descargas, reintentos con pausas
+crecientes y una carpeta opcional IMERG_NC_CACHE con los NetCDF ya
+descargados, para no saturar el servidor ni repetir descargas.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0163MeGfYUqtz8YpZHxZkcjU
+---
+ src/rat/data_processing/newdata.py | 36 +++++++++++++++++++++++++-----
+ 1 file changed, 30 insertions(+), 6 deletions(-)
+
+diff --git a/src/rat/data_processing/newdata.py b/src/rat/data_processing/newdata.py
+index 236681d..0fac288 100644
+--- a/src/rat/data_processing/newdata.py
++++ b/src/rat/data_processing/newdata.py
+@@ -113,16 +113,40 @@ def _gesdisc_link(date, version):
+             f"{prefix}.MS.MRG.3IMERG.{date:%Y%m%d}-S000000-E235959.V07B.nc4")
+ 
+ 
++def _fetch_gesdisc_nc(date, version, dst):
++    """Get the daily NetCDF into `dst`: from the local cache (IMERG_NC_CACHE) or from GES DISC.
++
++    One persistent Earthdata cookie jar is shared by all downloads (as GES DISC asks), and
++    failures are retried with growing pauses so parallel workers do not hammer the server.
++    """
++    name = os.path.basename(_gesdisc_link(date, version))
++    cache = os.environ.get("IMERG_NC_CACHE")
++    if cache and os.path.exists(os.path.join(cache, name)):
++        shutil.copy(os.path.join(cache, name), dst)
++        return True
++    netrc = os.environ.get("NETRC", os.path.expanduser("~/.netrc"))
++    cookies = os.path.expanduser("~/.urs_cookies")
++    for attempt in range(4):
++        cmd = ["curl", "-s", "-f", "-L", "--max-time", "300", "--netrc-file", netrc,
++               "-c", cookies, "-b", cookies, "-o", dst, _gesdisc_link(date, version)]
++        code = subprocess.run(cmd).returncode
++        if code == 0 and os.path.exists(dst):
++            if cache:
++                os.makedirs(cache, exist_ok=True)
++                shutil.copy(dst, os.path.join(cache, name))
++            return True
++        if code == 22:  # HTTP error such as 404: the file does not exist, do not retry
++            return False
++        time.sleep(15 * (attempt + 1))
++    log.warning(f"GES DISC unreachable for {date:%Y-%m-%d} after retries (curl exit {code}).")
++    return False
++
++
+ def _download_gesdisc_tif(date, version, outputpath):
+     """Download one GES DISC daily IMERG file and write it as a PPS-style GeoTIFF. Returns True on success."""
+-    import xarray as xr
+-    netrc = os.environ.get("NETRC", os.path.expanduser("~/.netrc"))
+     with tempfile.TemporaryDirectory() as tmp:
+         nc_path = os.path.join(tmp, "imerg.nc4")
+-        cmd = ["curl", "-s", "-f", "-L", "--netrc-file", netrc,
+-               "-c", os.path.join(tmp, "cookies"), "-b", os.path.join(tmp, "cookies"),
+-               "-o", nc_path, _gesdisc_link(date, version)]
+-        if subprocess.run(cmd).returncode != 0 or not os.path.exists(nc_path):
++        if not _fetch_gesdisc_nc(date, version, nc_path):
+             return False
+         with xr.open_dataset(nc_path) as ds:
+             p = ds["precipitation"].isel(time=0).transpose("lat", "lon").sortby("lat", ascending=False)
+-- 
+2.56.1.windows.2
+

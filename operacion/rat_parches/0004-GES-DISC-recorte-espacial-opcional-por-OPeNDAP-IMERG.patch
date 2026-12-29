@@ -1,0 +1,71 @@
+From 230e660be26daed16ddf84ad18460810eb13ddb6 Mon Sep 17 00:00:00 2001
+From: Manuel Patarroyo <22693236+manuel1211@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:33:21 -0500
+Subject: [PATCH 4/6] GES DISC: recorte espacial opcional por OPeNDAP
+ (IMERG_BBOX)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Con IMERG_BBOX=lonmin,latmin,lonmax,latmax se descarga solo esa ventana
+(unos 36 KB por día en vez de 28 MB), lo que hace viable reconstruir
+series largas. Valores idénticos al archivo global.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0163MeGfYUqtz8YpZHxZkcjU
+---
+ src/rat/data_processing/newdata.py | 25 +++++++++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+
+diff --git a/src/rat/data_processing/newdata.py b/src/rat/data_processing/newdata.py
+index 3a29465..1f821e8 100644
+--- a/src/rat/data_processing/newdata.py
++++ b/src/rat/data_processing/newdata.py
+@@ -113,13 +113,34 @@ def _gesdisc_link(date, version):
+             f"{prefix}.MS.MRG.3IMERG.{date:%Y%m%d}-S000000-E235959.V07B.nc4")
+ 
+ 
++def _gesdisc_subset_query():
++    """OPeNDAP hyperslab for the window in IMERG_BBOX ("lonmin,latmin,lonmax,latmax"), or None.
++
++    IMERG V07 cells are centred at -179.95 + 0.1*i (lon) and -89.95 + 0.1*j (lat). A subset
++    of a few thousand cells is a few dozen KB instead of the 28 MB global file.
++    """
++    bbox = os.environ.get("IMERG_BBOX")
++    if not bbox:
++        return None, ""
++    lonmin, latmin, lonmax, latmax = [float(v) for v in bbox.split(",")]
++    i0 = max(0, int((lonmin + 180) // 0.1)); i1 = min(3599, int((lonmax + 180) // 0.1))
++    j0 = max(0, int((latmin + 90) // 0.1)); j1 = min(1799, int((latmax + 90) // 0.1))
++    q = (f"precipitation%5B0:0%5D%5B{i0}:{i1}%5D%5B{j0}:{j1}%5D,"
++         f"lat%5B{j0}:{j1}%5D,lon%5B{i0}:{i1}%5D,time")
++    return q, f".sub{i0}-{i1}_{j0}-{j1}"
++
++
+ def _fetch_gesdisc_nc(date, version, dst):
+     """Get the daily NetCDF into `dst`: from the local cache (IMERG_NC_CACHE) or from GES DISC.
+ 
+     One persistent Earthdata cookie jar is shared by all downloads (as GES DISC asks), and
+     failures are retried with growing pauses so parallel workers do not hammer the server.
+     """
+-    name = os.path.basename(_gesdisc_link(date, version))
++    link = _gesdisc_link(date, version)
++    query, tag = _gesdisc_subset_query()
++    if query:
++        link = link.replace("/data/GPM_L3/", "/opendap/GPM_L3/") + ".nc4?" + query
++    name = os.path.basename(_gesdisc_link(date, version)) + tag
+     cache = os.environ.get("IMERG_NC_CACHE")
+     if cache and os.path.exists(os.path.join(cache, name)):
+         shutil.copy(os.path.join(cache, name), dst)
+@@ -128,7 +149,7 @@ def _fetch_gesdisc_nc(date, version, dst):
+     cookies = os.path.expanduser("~/.urs_cookies")
+     for attempt in range(4):
+         cmd = ["curl", "-s", "-f", "-L", "--max-time", "300", "--netrc-file", netrc,
+-               "-c", cookies, "-b", cookies, "-o", dst, _gesdisc_link(date, version)]
++               "-c", cookies, "-b", cookies, "-o", dst, link]
+         code = subprocess.run(cmd).returncode
+         if code == 0 and os.path.exists(dst):
+             if cache:
+-- 
+2.56.1.windows.2
+

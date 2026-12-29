@@ -17,6 +17,7 @@ import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
 XM = RAIZ / "data" / "xm"
+RAT = RAIZ / "data" / "rat"
 DOCS = RAIZ / "docs"
 SALIDA = DOCS / "data"
 MIN_ANIOS_CLIMATOLOGIA = 5
@@ -54,6 +55,59 @@ def climatologia(pct: pd.Series, anio_actual: int) -> dict | None:
         "p50": redondear(q["p50"], 1),
         "p90": redondear(q["p90"], 1),
         "anios": [anios[0], anios[-1]],
+    }
+
+
+def metricas(obs: pd.Series, sim: pd.Series) -> dict | None:
+    """NSE, KGE (2009), PBIAS, RMSE y r entre observado (XM) y simulado (RAT), en fechas comunes."""
+    d = pd.concat([obs.rename("o"), sim.rename("s")], axis=1).dropna()
+    if len(d) < 10 or d["o"].std() == 0 or d["s"].std() == 0:
+        return None
+    o, s_ = d["o"], d["s"]
+    r = float(np.corrcoef(o, s_)[0, 1])
+    alfa, beta = float(s_.std() / o.std()), float(s_.mean() / o.mean())
+    return {
+        "n": int(len(d)),
+        "nse": round(float(1 - ((s_ - o) ** 2).sum() / ((o - o.mean()) ** 2).sum()), 2),
+        "kge": round(float(1 - np.sqrt((r - 1) ** 2 + (alfa - 1) ** 2 + (beta - 1) ** 2)), 2),
+        "pbias": round(float(100 * (s_ - o).sum() / o.sum()), 1),
+        "rmse": round(float(np.sqrt(((s_ - o) ** 2).mean())), 2),
+        "r": round(r, 2),
+    }
+
+
+def bloque_satelital(id_: str, df: pd.DataFrame) -> dict | None:
+    """Series de RAT y su comparación con XM para un embalse, si hay salidas de RAT."""
+    ruta = RAT / f"{id_}.csv"
+    if not ruta.exists():
+        return None
+    rat = pd.read_csv(ruta, parse_dates=["fecha"]).set_index("fecha").sort_index()
+    obs = rat.dropna(subset=["area_km2"])
+    # Almacenamiento: cambio entre fechas satelitales consecutivas, RAT (dS) frente a XM (diferencia de volumen útil).
+    v_xm = df["volumen_util_mm3"].reindex(obs.index)
+    ds_xm = v_xm.diff()
+    ds_rat = obs["dS_mm3"]
+    base = v_xm.dropna().index.min() if v_xm.notna().any() else None
+    acum_rat = ds_rat.fillna(0).cumsum()
+    if base is not None:
+        acum_rat = acum_rat - acum_rat.loc[base]
+    acum_xm = v_xm - (v_xm.loc[base] if base is not None else np.nan)
+    diario = rat.reindex(df.index)
+    return {
+        "fechas": list(obs.index.strftime("%Y-%m-%d")),
+        "area_km2": redondear(obs["area_km2"], 2),
+        "cota_m": redondear(obs["cota_m"], 1),
+        "dS_acum_rat_mm3": redondear(acum_rat, 1),
+        "dV_acum_xm_mm3": redondear(acum_xm, 1),
+        "aporte_rat_m3s": redondear(diario["aporte_m3s"], 1),
+        "salida_rat_m3s": redondear(diario["salida_m3s"], 1),
+        "inicio": rat.index.min().strftime("%Y-%m-%d"),
+        "fin": rat.index.max().strftime("%Y-%m-%d"),
+        "metricas": {
+            "almacenamiento": metricas(ds_xm, ds_rat),
+            "aporte": metricas(df["aporte_m3s"], diario["aporte_m3s"]),
+            "salida": metricas(df["salida_m3s"], diario["salida_m3s"]),
+        },
     }
 
 
@@ -139,7 +193,9 @@ def main() -> None:
             "aporte_media_hist_m3s": redondear(df["aporte_media_hist_m3s"], 1),
             "salida_m3s": redondear(df["salida_m3s"], 1),
             "climatologia": clim,
+            "satelite": bloque_satelital(e["id"], df),
         }
+        item["con_satelite"] = out["satelite"] is not None
         (SALIDA / f"{e['id']}.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")
         df.round(3).to_csv(SALIDA / f"{e['id']}.csv", index_label="fecha")
 

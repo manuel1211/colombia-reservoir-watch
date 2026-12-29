@@ -1,5 +1,6 @@
 data/*
 !data/xm/
+!data/rat/
 docs/
 __pycache__/
 *.pyc

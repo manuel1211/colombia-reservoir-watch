@@ -1,12 +1,70 @@
 {
   "_nota": "Coordenadas: centroides de OpenStreetMap (Nominatim), consultados el 2026-12-28; San Rafael usa la portería del embalse. Nombres XM verificados con la API el 2026-12-28. Un rio_xm vacío significa que la serie de aportes aún no está confirmada.",
   "embalses": [
-    {"id": "el-quimbo", "nombre": "El Quimbo", "embalse_xm": "EL QUIMBO", "rio_xm": "EL QUIMBO", "lat": 2.3166, "lon": -75.6371, "piloto": true},
-    {"id": "betania", "nombre": "Betania", "embalse_xm": "BETANIA", "rio_xm": "BETANIA CP", "lat": 2.6586, "lon": -75.5117, "piloto": false},
-    {"id": "penol-guatape", "nombre": "Peñol-Guatapé", "embalse_xm": "PENOL", "rio_xm": "", "lat": 6.2856, "lon": -75.1800, "piloto": false},
-    {"id": "guavio", "nombre": "Guavio", "embalse_xm": "GUAVIO", "rio_xm": "GUAVIO", "lat": 4.7210, "lon": -73.4963, "piloto": false},
-    {"id": "chuza", "nombre": "Chuza", "embalse_xm": "CHUZA", "rio_xm": "CHUZA", "lat": 4.5988, "lon": -73.7052, "piloto": false},
-    {"id": "urra", "nombre": "Urrá", "embalse_xm": "URRA1", "rio_xm": "SINU URRA", "lat": 7.9175, "lon": -76.2868, "piloto": false},
-    {"id": "san-rafael", "nombre": "San Rafael", "embalse_xm": "", "rio_xm": "", "lat": 4.6994, "lon": -73.9832, "piloto": false}
+    {
+      "id": "el-quimbo",
+      "nombre": "El Quimbo",
+      "embalse_xm": "EL QUIMBO",
+      "rio_xm": "EL QUIMBO",
+      "lat": 2.3166,
+      "lon": -75.6371,
+      "piloto": true,
+      "rat_nombre": "El Quimbo"
+    },
+    {
+      "id": "betania",
+      "nombre": "Betania",
+      "embalse_xm": "BETANIA",
+      "rio_xm": "BETANIA CP",
+      "lat": 2.6586,
+      "lon": -75.5117,
+      "piloto": false,
+      "rat_nombre": "Betania"
+    },
+    {
+      "id": "penol-guatape",
+      "nombre": "Peñol-Guatapé",
+      "embalse_xm": "PENOL",
+      "rio_xm": "",
+      "lat": 6.2856,
+      "lon": -75.18,
+      "piloto": false
+    },
+    {
+      "id": "guavio",
+      "nombre": "Guavio",
+      "embalse_xm": "GUAVIO",
+      "rio_xm": "GUAVIO",
+      "lat": 4.721,
+      "lon": -73.4963,
+      "piloto": false
+    },
+    {
+      "id": "chuza",
+      "nombre": "Chuza",
+      "embalse_xm": "CHUZA",
+      "rio_xm": "CHUZA",
+      "lat": 4.5988,
+      "lon": -73.7052,
+      "piloto": false
+    },
+    {
+      "id": "urra",
+      "nombre": "Urrá",
+      "embalse_xm": "URRA1",
+      "rio_xm": "SINU URRA",
+      "lat": 7.9175,
+      "lon": -76.2868,
+      "piloto": false
+    },
+    {
+      "id": "san-rafael",
+      "nombre": "San Rafael",
+      "embalse_xm": "",
+      "rio_xm": "",
+      "lat": 4.6994,
+      "lon": -73.9832,
+      "piloto": false
+    }
   ]
 }

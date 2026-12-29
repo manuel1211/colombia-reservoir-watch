@@ -1,0 +1,27 @@
+# Operación diaria de RAT en el equipo local
+
+La parte satelital y de modelación no corre en GitHub Actions: RAT necesita el modelo VIC,
+unos 15 GB de datos globales y conservar el estado del modelo entre corridas. Corre en un
+PC con Windows + WSL2 (Ubuntu) y sube a `data/rat/` solo las series finales; el flujo de
+GitHub Actions publica la página al recibir el push.
+
+## Cadena diaria (`diario.ps1`, tarea programada de Windows)
+
+1. `bajar_imerg_sub.py`: descarga desde NASA GES DISC (cuenta Earthdata en `~/_netrc`) los
+   recortes diarios de IMERG Late de los últimos 20 días sobre el Alto Magdalena.
+2. `diario_rat.sh` (en WSL): `rat run -o 4` con la configuración de la cuenca, a partir del
+   estado del modelo de la corrida anterior, y `pipeline/rat_export.py` a `data/rat/`.
+3. Commit y push de `data/rat/`.
+
+## Entorno
+
+- RAT 3.0.19 con los cambios de la rama `crw-earthdata-imerg` del clon local
+  (`E:\Documentos\Code\RAT\rat-upstream`): IMERG desde GES DISC con recorte OPeNDAP,
+  versiones V07B/V07C, compatibilidad con pandas 3 y viento climatológico tras el fin de
+  NCEP/NCAR Reanalysis 1 (17-mar-2026).
+- Cuenca: Alto Magdalena hasta la presa de Betania (HydroBASINS nivel 12, 13 254 km²),
+  con El Quimbo (GRanD 6929) y Betania (GRanD 1982). La estación de ruteo de El Quimbo se
+  movió una celda aguas arriba (-75,59375; 2,40625) para que su área de drenaje coincida
+  con HydroBASINS (6 725 frente a 6 666 km²); en la celda original incluía el río Páez.
+- Earth Engine: cuenta de servicio del proyecto del usuario; la clave y `secrets.ini`
+  están fuera del repositorio.

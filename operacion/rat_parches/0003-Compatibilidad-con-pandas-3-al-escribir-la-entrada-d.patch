@@ -1,0 +1,49 @@
+From f8578be8466920f6d3a7028e9b6ef57dfc465db7 Mon Sep 17 00:00:00 2001
+From: Manuel Patarroyo <22693236+manuel1211@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 23:33:20 -0500
+Subject: [PATCH 3/6] Compatibilidad con pandas 3 al escribir la entrada del
+ ruteo
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+pandas 3 rechaza quotechar="" en to_csv. Con QUOTE_NONE el carácter de
+comillas no se usa, así que '"' produce archivos idénticos. El lector de
+IMERG fija engine=netcdf4 para no probar cfgrib.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_0163MeGfYUqtz8YpZHxZkcjU
+---
+ src/rat/core/run_vic.py            | 2 +-
+ src/rat/data_processing/newdata.py | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/src/rat/core/run_vic.py b/src/rat/core/run_vic.py
+index 46f4181..104fa87 100644
+--- a/src/rat/core/run_vic.py
++++ b/src/rat/core/run_vic.py
+@@ -97,7 +97,7 @@ class VICRunner():
+ 
+                     da = fluxes_subset.isel(lat=lat, lon=lon).to_dataframe().reset_index()
+ 
+-                    da.to_csv(fname, sep=' ', header=False, index=False, float_format="%.5f", quotechar="", quoting=csv.QUOTE_NONE, date_format="%Y %m %d", escapechar="\t")
++                    da.to_csv(fname, sep=' ', header=False, index=False, float_format="%.5f", quotechar='"', quoting=csv.QUOTE_NONE, date_format="%Y %m %d", escapechar="\t")
+             
+             print(f"All files for latitude {lat_val.values:.4f}° have been written. ({lat}/{len(fluxes_subset.lat)})")
+                         # pbar.update(1)
+diff --git a/src/rat/data_processing/newdata.py b/src/rat/data_processing/newdata.py
+index 0fac288..3a29465 100644
+--- a/src/rat/data_processing/newdata.py
++++ b/src/rat/data_processing/newdata.py
+@@ -148,7 +148,7 @@ def _download_gesdisc_tif(date, version, outputpath):
+         nc_path = os.path.join(tmp, "imerg.nc4")
+         if not _fetch_gesdisc_nc(date, version, nc_path):
+             return False
+-        with xr.open_dataset(nc_path) as ds:
++        with xr.open_dataset(nc_path, engine="netcdf4") as ds:
+             p = ds["precipitation"].isel(time=0).transpose("lat", "lon").sortby("lat", ascending=False)
+             p = (p * 10.0).fillna(-9999.0).astype("float32")
+             p = p.rename({"lat": "y", "lon": "x"}).rio.write_crs("EPSG:4326").rio.write_nodata(-9999.0)
+-- 
+2.56.1.windows.2
+
