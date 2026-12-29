@@ -44,6 +44,7 @@ usuario), NASA Earthdata (archivo `_netrc` del usuario), GitHub (`gh`, cuenta
 | Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetirla exige `spin_up: true` y fechas fijas en una copia de la configuración (no en la operativa): ver `operacion/config/` |
 | Descarga IMERG 2013-07-20 a 2019-07-19 | Terminada, sin faltantes | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
 | Proceso que mantiene despierto el PC (10 h desde ~00:30) | Termina ~10:30 | No hace falta retomarlo |
+| Calibración de VIC (DDS, 150 corridas, ~4 min c/u), `~/crw_calib` | **En curso** desde 2026-12-29 ~11:15; registro `~/crw_calib/dds.csv`, bitácora `dds.log` | Reanudar (continúa donde quedó): en PowerShell `Start-Process wsl.exe -ArgumentList '-d','Ubuntu','--','bash','-c','"cd ~/crw_calib && bash /mnt/e/Documentos/Code/RAT/rat_cache/calib.sh dds N 1 >> ~/crw_calib/dds.log 2>&1"' -WindowStyle Hidden` con N = 150 − corridas hechas. Preparación desde cero: `calib.sh preparar`. Método: M11 de la bitácora |
 | Corrida 2016–2021 (`~/crw_hist`, aparte de la operativa) | Terminada y exportada | `~/crw_hist/run_hist.sh`; exportar con `rat_export.py <final_outputs> 2016-01-01 2021-12-31` |
 
 Archivos que la corrida necesita y que no crea RAT (copias en el repositorio):

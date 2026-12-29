@@ -19,7 +19,7 @@ Documentos relacionados:
 | Página pública | En línea, se publica a diario 08:00 COT | https://manuel1211.github.io/colombia-reservoir-watch/ |
 | Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
 | RAT, piloto Alto Magdalena (El Quimbo, Betania) | 2016–2026 publicado; operación diaria activa; volumen satelital de El Quimbo validado (NSE 0,86 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
-| Calibración hidrológica | Pendiente | — |
+| Calibración hidrológica (VIC, El Quimbo) | En curso: DDS, 150 corridas desde el 2026-12-29 ~11:15 | `calibracion/vic_calib.py`, M11 |
 | Proyección de volumen a 90 días (El Quimbo) | En línea: análogos históricos ponderados por El Niño (ONI) desde la última fecha de radar; habilidad 0,07–0,23 frente a persistencia, banda P10–P90 con cobertura 79–80 % | `site/proyeccion.py`, M10 |
 | Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
 
@@ -342,6 +342,83 @@ de operación, no los datos. Script: `analisis/proyeccion_backtest.py`.
   observado; aportes de VIC calibrado con lluvia pronosticada para los primeros 15 días;
   escenarios de operación explícitos una vez se tenga la regla de operación.
 
+### M11. Calibración de VIC para El Quimbo — código propio (`calibracion/vic_calib.py`)
+
+**Por qué.** VIC con los parámetros globales de RAT acierta poco el régimen de aportes de
+El Quimbo (2016–2021: KGE diario 0,17, mensual 0,28, sesgo −20 %); el pico llega en
+marzo–abril en vez de junio–julio y el río casi se seca en verano. El diagnóstico de
+estacionalidad (entrada del 2026-12-29) descartó la lluvia como causa: falta
+almacenamiento lento (capa profunda y flujo base).
+
+**Parámetros por defecto en la cuenca** (archivo continental de RAT, `samerica_params.nc`):
+b (infilt) = 0,2; Ds = 0,001; Dsmax 3,5–226 mm/día (mediana 36); Ws = 0,9; c = 2;
+espesores de capa 0,1 / 0,2 / 0,7 m. Con Ds = 0,001 el flujo base lineal es casi nulo
+(Ds·Dsmax ≈ 0,04 mm/día con la capa llena) y solo aparece flujo base cuando la capa 3
+supera el 90 % (Ws) de su capacidad, de golpe: por eso la respuesta es rápida y el estiaje
+se vacía.
+
+**Formulación de flujo base de VIC (ARNO).** Con W3 la humedad de la capa 3 y W3max su
+capacidad:
+
+    Qb = (Ds·Dsmax / (Ws·W3max)) · W3                                   si W3 ≤ Ws·W3max
+    Qb = (Ds·Dsmax / (Ws·W3max)) · W3 + (Dsmax − Ds·Dsmax/Ws) · ((W3 − Ws·W3max)/(W3max − Ws·W3max))^c   si no
+
+Más Ds y menos Ws → más flujo base lineal y lento; más espesor d3 → más almacenamiento y
+respuesta más retardada; b controla qué fracción de la lluvia escurre de inmediato
+(curva de infiltración variable).
+
+**Parámetros calibrados y rangos** (rangos usuales en la literatura de VIC, p. ej.
+Nijssen et al. 2001, Xie et al. 2007; b, Ds, Ws, d2 y d3 se fijan iguales en toda la
+subcuenca; Dsmax conserva su patrón espacial y se multiplica):
+
+| Parámetro | Original | Rango | Escala de búsqueda |
+|---|---|---|---|
+| b (infilt) | 0,2 | 0,001–0,5 | lineal |
+| Ds | 0,001 | 0,001–1 | logarítmica |
+| Dsmax (multiplicador) | 1 | 0,05–3 | logarítmica |
+| Ws | 0,9 | 0,2–1,0 | lineal |
+| d2, espesor capa 2 (m) | 0,2 | 0,1–1,5 | lineal |
+| d3, espesor capa 3 (m) | 0,7 | 0,3–4,0 | lineal |
+
+Al cambiar espesores, la humedad inicial (mm) se escala en la misma proporción para no
+superar la capacidad. No se calibran el ruteo (velocidad 1,5 m/s y difusión 800 m²/s de
+RAT: afectan el tiempo de tránsito en días, no el retardo de meses), ni c, ni la
+vegetación.
+
+**Montaje.** Se reproducen los pasos 5–8 de RAT fuera de RAT, con sus mismos archivos
+(forzantes de MetSim de la corrida 2016–2021, parámetros de suelo de la cuenca, red de
+flujo `fl.asc`, hidrograma unitario `uh.txt`, ejecutables `vic_image.exe` y `rout`), pero
+solo con las 118 celdas de 1/16° que drenan a El Quimbo (máscara en el dominio y
+`run_cell`), lo que reduce cada corrida a ~4 min. Verificación: con los parámetros
+originales el caudal reproducido coincide con el publicado por RAT (diferencia máxima
+0,005 m³/s en 2016–2021, correlación 1,0).
+
+**Corrección por área de drenaje.** La red de ruteo de 1/16° solo lleva 5.732 km² a la
+estación de El Quimbo; la cuenca real mide 6.665 km² (CATCH_SKM de GRanD v1.3). El caudal
+simulado se multiplica por 6.665/5.732 = 1,163 antes de compararlo con XM (supuesto: el
+área faltante rinde lo mismo por km²). Sin esta corrección la calibración compensaría el
+área faltante distorsionando los parámetros de suelo. Un primer intento sin el factor se
+detuvo tras 2 corridas y se guardó aparte (`~/crw_calib/dds_sin_factor_area.*`).
+
+**Función objetivo.** J = 1 − (KGE diario + KGE mensual)/2 sobre 2016-01-01–2021-12-31
+contra los aportes diarios de XM. KGE (Gupta et al. 2009) combina correlación, razón de
+variabilidad y sesgo; el mensual premia acertar la estacionalidad (el defecto principal)
+y amortigua el ruido diario de los aportes de XM, que se calculan por balance. Se
+registran además NSE diario, NSE de log(Q) (flujos bajos), r y PBIAS.
+
+**Calentamiento.** Cada corrida empieza el 2013-10-23 desde la humedad inicial del archivo
+de parámetros; los 26 meses hasta 2016-01-01 no entran en la función objetivo.
+
+**Algoritmo.** DDS (Dynamically Dimensioned Search, Tolson y Shoemaker 2007), pensado para
+presupuestos de cientos de corridas: parte de los parámetros originales, perturba cada
+vez un subconjunto que se reduce con las iteraciones (probabilidad 1 − ln i / ln N),
+con paso 0,2 del rango normalizado, y acepta solo mejoras. Presupuesto: 150 corridas
+(~10 h), semilla 1. El registro `~/crw_calib/dds.csv` permite reanudar.
+
+**Validación.** Con los parámetros elegidos se corre 2019-10-23 → fin con las forzantes
+de la corrida operativa y se evalúa 2022–2026, periodo no usado en la calibración; se
+compara con los parámetros originales en el mismo periodo.
+
 ---
 
 ## 2026-12-28 — Evaluación técnica
@@ -646,6 +723,20 @@ descenso de 2023-24, el El Niño más parecido del registro.
 **Observación.** El volumen de radar del 17 de diciembre (1.843 Mm³) quedó ~90 Mm³ por
 encima de XM; por eso la mediana arranca alta frente a lo que XM reporta después. Está
 dentro del error del satélite (RMSE de validación 140 Mm³) y la banda lo incluye.
+
+## 2026-12-29 — Calibración de VIC (en curso)
+
+**Motivo.** Pedido del usuario: calibrar el modelo hidrológico, que es la mayor debilidad
+(aportes con KGE diario 0,17 en 2016–2021).
+
+**Hecho.**
+- `calibracion/vic_calib.py` reproduce VIC + ruteo de RAT solo para la subcuenca de El
+  Quimbo; verificado contra la salida de RAT (diferencia máxima 0,005 m³/s).
+- Hallazgo: la red de ruteo de RAT drena 5.732 km² a El Quimbo frente a 6.665 km² reales
+  (−14 %); explica parte del sesgo −20 % de los aportes. Se corrige con la razón de áreas.
+- Calibración DDS de 6 parámetros de suelo (M11) lanzada como proceso independiente de
+  Windows (`wsl.exe` oculto) para que no dependa de la sesión; el PC se mantiene despierto
+  mientras corre (`rat_cache/despierto_calib.ps1`).
 
 ## Pendientes
 
