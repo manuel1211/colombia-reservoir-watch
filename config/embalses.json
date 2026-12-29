@@ -9,7 +9,9 @@
       "lat": 2.3166,
       "lon": -75.6371,
       "piloto": true,
-      "rat_nombre": "El Quimbo"
+      "rat_nombre": "El Quimbo",
+      "volumen_satelital": true,
+      "nota_satelital": "El volumen satelital usa el área de agua del radar Sentinel-1 y la curva área-elevación del modelo de elevación SRTM (anterior al llenado del embalse). Se ajustó solo un desplazamiento con los datos de XM hasta 2024; las métricas de validación usan 2025–2026, que no intervinieron en el ajuste."
     },
     {
       "id": "betania",
@@ -19,7 +21,10 @@
       "lat": 2.6586,
       "lon": -75.5117,
       "piloto": false,
-      "rat_nombre": "Betania"
+      "rat_nombre": "Betania",
+      "volumen_satelital": false,
+      "rat_restar_aporte_de": "el-quimbo",
+      "nota_satelital": "Betania no es observable con este método: su volumen útil varía poco y el área de agua que detecta el radar casi no cambia (correlación de rangos 0,58 con el volumen de XM). Por eso no se publica un volumen satelital. XM reporta los aportes de su cuenca propia, así que se comparan con el aporte simulado de Betania menos el de El Quimbo."
     },
     {
       "id": "penol-guatape",

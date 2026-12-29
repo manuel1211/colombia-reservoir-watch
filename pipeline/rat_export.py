@@ -7,6 +7,9 @@ data/rat/<id>.csv con columnas:
 - area_km2: área inundada TMS-OS (Landsat, Sentinel-2 y Sentinel-1 en Earth Engine)
 - cota_m: nivel inferido de la curva área-elevación de RAT (SRTM)
 - dS_mm3: cambio de almacenamiento entre dos fechas con área (millones de m3)
+- area_sar_km2: área de agua solo con radar Sentinel-1 (compuestos de 12 días, RAT)
+- cota_sar_m, vol_curva_mm3: cota y volumen sobre el fondo de la curva área-elevación,
+  calculados con el área de radar (volumen = integral de la curva por trapecios)
 - aporte_m3s: caudal de entrada simulado con MetSim + VIC + ruteo (sin regulación aguas arriba)
 - salida_m3s: salida por balance (aporte - evaporación - dS)
 
@@ -20,6 +23,7 @@ import re
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 RAIZ = Path(__file__).resolve().parents[1]
@@ -39,11 +43,41 @@ def clave(texto: str) -> str:
     return re.sub(r"[^a-z0-9]", "", texto.lower())
 
 
+def serie_radar(final: Path, nombre_rat: str) -> list[pd.Series]:
+    """Área Sentinel-1 de RAT, su cota en la curva área-elevación y el volumen de la curva.
+
+    La fusión TMS-OS de RAT depende de imágenes ópticas, casi siempre nubladas en el Alto
+    Magdalena; el radar solo sigue mucho mejor el volumen reportado a XM (ver BITACORA.md).
+    """
+    carpeta = final.parent / "gee" / "gee_sarea_tmsos" / "sar"
+    sar_p = [p for p in carpeta.glob("*_12d_sar.csv") if clave(p.stem.removesuffix("_12d_sar")).endswith(clave(nombre_rat))]
+    aec_p = [p for p in (final / "aec").glob("*.csv") if clave(p.stem).endswith(clave(nombre_rat))]
+    if not sar_p or not aec_p:
+        return []
+    sar = pd.read_csv(sar_p[0], parse_dates=["time"])
+    sar["time"] = sar["time"].dt.normalize()
+    area = sar.groupby("time")["sarea"].mean()  # compuestos que caen el mismo día
+    aec = pd.read_csv(aec_p[0], comment="#")
+    # Curva estrictamente creciente en área: para áreas repetidas, la cota más baja.
+    aec = aec.groupby("area", as_index=False)["elevation"].min().sort_values("area")
+    h, a = aec["elevation"].to_numpy(float), aec["area"].to_numpy(float)
+    vol = np.concatenate([[0.0], np.cumsum(np.diff(h) * (a[1:] + a[:-1]) / 2)])  # km2 x m = Mm3
+    cota = np.interp(area.to_numpy(float), a, h)
+    return [
+        area.rename("area_sar_km2"),
+        pd.Series(cota, area.index, name="cota_sar_m"),
+        pd.Series(np.interp(cota, h, vol), area.index, name="vol_curva_mm3"),
+    ]
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         print(__doc__)
         return 2
     final = Path(sys.argv[1])
+    # Las fechas anteriores al inicio del análisis son el calentamiento (spin-up) de VIC: el
+    # suelo arranca seco y los caudales no son fiables. No se exportan.
+    desde = pd.Timestamp(sys.argv[2]) if len(sys.argv) == 3 else None
     cfg = json.loads((RAIZ / "config" / "embalses.json").read_text(encoding="utf-8"))
     SALIDA.mkdir(parents=True, exist_ok=True)
     for e in cfg["embalses"]:
@@ -56,13 +90,23 @@ def main() -> int:
             if not candidatos:
                 print(f"{e['id']}: falta {carpeta}")
                 continue
-            df = pd.read_csv(candidatos[0], parse_dates=["date"]).set_index("date")
+            df = pd.read_csv(candidatos[0], parse_dates=["date"]).set_index("date").sort_index()
+            # RAT a veces repite una fecha cuando dos sensores coinciden; se conserva el último
+            # registro, igual que hace TMS-OS al fusionar (keep="last").
+            repetidas = int(df.index.duplicated().sum())
+            if repetidas:
+                print(f"{e['id']}: {carpeta} tenía {repetidas} fechas repetidas; se conserva la última")
+                df = df[~df.index.duplicated(keep="last")]
             columnas.append((df[col] * factor).rename(nueva))
+        columnas += serie_radar(final, nombre_rat)
         if not columnas:
             continue
         tabla = pd.concat(columnas, axis=1, sort=True)
+        if desde is not None:
+            tabla = tabla.loc[desde:]
         tabla.index.name = "fecha"
-        tabla = tabla.round({"area_km2": 3, "cota_m": 2, "dS_mm3": 3, "aporte_m3s": 2, "salida_m3s": 2, "evaporacion_mm": 3})
+        tabla = tabla.round({"area_km2": 3, "cota_m": 2, "dS_mm3": 3, "aporte_m3s": 2, "salida_m3s": 2, "evaporacion_mm": 3,
+                             "area_sar_km2": 3, "cota_sar_m": 2, "vol_curva_mm3": 1})
         tabla.to_csv(SALIDA / f"{e['id']}.csv", date_format="%Y-%m-%d")
         print(f"{e['id']}: {len(tabla)} fechas, {tabla.index.min():%Y-%m-%d} a {tabla.index.max():%Y-%m-%d}")
     return 0

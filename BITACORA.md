@@ -18,7 +18,7 @@ Documentos relacionados:
 |---|---|---|
 | Página pública | En línea, se publica a diario 08:00 COT | https://manuel1211.github.io/colombia-reservoir-watch/ |
 | Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
-| RAT, piloto Alto Magdalena (El Quimbo, Betania) | Hidrología 2022–2026 lista; área satelital de El Quimbo en curso | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
+| RAT, piloto Alto Magdalena (El Quimbo, Betania) | Corrida 2022–2026 completa y publicada; volumen satelital de El Quimbo validado (NSE 0,81 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
 | Calibración hidrológica | Pendiente | — |
 | Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
 
@@ -138,10 +138,25 @@ cambiarlo. Las rutas de RAT son relativas a `src/rat/` del clon local.
   abajo o de un percentil del DEM MERIT cerca de la presa.
   *(Corrección: en la evaluación inicial se describió como «ley de potencia»; el código
   usa este polinomio restringido.)*
-- Para El Quimbo, SRTM (2000) es anterior al embalse (2015): se espera que la AEC
-  observada cubra todo el vaso sin extrapolar. Para Betania (1984) el DEM ve el espejo de
-  agua y se extrapola. (Por verificar en los archivos AEC de la corrida.)
+- El área de la curva incluye el margen de 500 m alrededor del polígono GRanD.
+- RAT solo extrapola si la configuración trae la ubicación y la altura de la presa
+  (`dam_lat`, `dam_lon`, `dam_height` en `GEE.reservoir_vector_file_columns_dict`); se
+  usan las columnas de GRanD `LAT_DD`, `LONG_DD`, `DAM_HGT_M`. Sin ellas la curva se corta
+  en el espejo de agua y no se extrapola (pasó en la primera corrida).
+- **El Quimbo (decisión propia):** SRTM (2000) es anterior al llenado (2015), así que el DEM
+  ve el fondo del vaso. Aun así, la prueba de espejo de agua de RAT dio un falso positivo
+  (z = 3,8 > 3 en 716 m, donde la ladera simplemente se abre) y cortó la curva por debajo
+  de 716 m (69,8 km², casi el embalse lleno), con lo que casi todas las áreas observadas
+  quedaban por debajo de la curva y la cota salía constante. Se reemplazó por la curva
+  SRTM completa (578–1100 m), calculada con las mismas funciones de RAT (diferencia 0,0
+  km² en las cotas comunes), con la columna `Elevation_Observed`, que es la señal con la
+  que RAT reconoce una curva ya procesada y no la recorta. Copia en `operacion/aec/`.
+- **Betania:** SRTM ve el espejo de agua a 563 m; RAT extrapoló con polinomio de grado 2
+  hasta un fondo de 502 m (método MERIT, sin archivo GRWL).
 - Cota a partir del área: interpolación lineal en la AEC.
+- **Volumen de la curva (propio):** V(h) = Σ (h_{i+1} − h_i)·(A_i + A_{i+1})/2 desde el
+  fondo de la curva, en km²·m = millones de m³ (Mm³). Para áreas repetidas en la curva se
+  usa la cota más baja, para que área → cota sea una función.
 - **ΔS entre dos fechas satelitales** (regla del trapecio):
   ΔS = (h₁ − h₀) × (A₁ + A₀) / 2, con A en m² y h en m.
   Supuesto: las paredes del vaso varían linealmente entre las dos cotas.
@@ -170,17 +185,37 @@ En fechas comunes, con o = observado (XM) y s = simulado (RAT), n ≥ 10:
 - PBIAS = 100 × Σ(s−o) / Σo; positivo = sobrestima.
 - RMSE = √(media de (s−o)²), en las unidades de la variable; r de Pearson.
 - **Qué se compara:**
-  - Almacenamiento: ΔS de RAT entre fechas satelitales consecutivas frente a la
-    diferencia del volumen útil XM en esas mismas fechas. Como el volumen muerto es
-    constante, Δ(volumen útil) = Δ(volumen total); así se evita el problema de volumen
-    útil frente a total.
+  - Almacenamiento: volumen útil satelital frente al volumen útil de XM, en fechas de
+    radar (ver abajo). Como el volumen muerto es constante, Δ(volumen útil) = Δ(volumen
+    total), y el desplazamiento c absorbe la diferencia de definición.
   - Aportes: diarios, m³/s, frente a `AporCaudal`. Para Betania, XM reporta la cuenca
     propia («BETANIA CP», sin lo que entrega El Quimbo), así que se compara con
     simulado Betania − simulado El Quimbo.
-  - Salidas: diarias, frente a turbinado + vertimiento + descargas.
-- La gráfica de almacenamiento acumulado parte de 0 en la primera fecha satelital del
-  periodo con dato XM, para comparar trayectorias sin depender del volumen absoluto (RAT
-  no estima volumen absoluto).
+  - Aportes también en medias mensuales, porque el error de días puntuales castiga mucho
+    un modelo sin calibrar y lo que interesa primero es la estacionalidad.
+  - Salidas: valores de RAT (escalonados entre fechas TMS-OS) frente a turbinado +
+    vertimiento + descargas diarios.
+- **Volumen útil satelital (propio, solo El Quimbo):**
+  V_sat(t) = V_curva(h(A_radar(t))) + c, con c = mediana de (V_xm − V_curva) en las fechas
+  de radar hasta 2024-12-31 (`CALIBRACION_HASTA`). Las métricas que se publican como
+  principales son las de 2025–2026 (validación), que no intervienen en c.
+  **Por qué un desplazamiento y no una regresión:** la curva ya da la variación de
+  volumen; lo único desconocido es el cero (volumen bajo el fondo de la curva frente al
+  cero del volumen útil de XM). Se probó también V_xm = a + b·V_curva: en validación
+  rindió peor (NSE 0,69 frente a 0,81), es decir, la pendiente ajustada no generaliza.
+  La mediana resiste valores atípicos del radar. c = −490,7 Mm³ (2026-12-29).
+  **Cambiar:** fecha de corte o tipo de ajuste en `site/build_site.py`.
+- **Por qué radar y no TMS-OS** (2026-12-29, El Quimbo 2022–2026, correlación de rangos
+  de Spearman entre el área y el volumen útil de XM en las mismas fechas):
+  radar solo 0,95 (0,74–0,98 según el año); TMS-OS 0,53; óptico sin suavizar 0,42 (13
+  fechas útiles en 5 años); solo 10,9 % de las escenas ópticas con < 20 % de nubes.
+  TMS-OS ancla la serie a escenas ópticas nubladas y degrada la señal del radar.
+- **Betania sin volumen satelital:** radar 0,58 (0,33–0,86 según el año); su volumen útil
+  varía en un rango pequeño (293–736 Mm³) y el área casi no cambia. Ninguna variante del
+  ajuste supera NSE 0,3 en validación. Se publica solo el área, con la advertencia.
+- **Aportes de Betania:** XM reporta la cuenca propia («BETANIA CP»), así que se compara
+  con Betania simulado − El Quimbo simulado (`rat_restar_aporte_de` en
+  `config/embalses.json`).
 
 ### M9. Criterios de diseño y de selección
 
@@ -329,15 +364,43 @@ Copia de cada cambio en [`operacion/rat_parches/`](operacion/rat_parches/) (apli
   de IMERG 2013-07 a 2019-07 para ampliar a 2016, y un proceso que evita que el PC se
   suspenda durante 10 horas (sin cambiar la configuración de energía).
 
+## 2026-12-29 — Corrida histórica completa, corrección de curvas y publicación
+
+- La corrida 2022-01-01 a 2026-12-25 terminó (3 h 47 min, la mayor parte en Earth Engine).
+  Pasos 10, 12, 13 y 14 sin errores.
+- **Error encontrado en las curvas área-elevación** (ver M6): El Quimbo recortada por un
+  falso espejo de agua y Betania sin extrapolar por faltar la ubicación de presa en la
+  configuración. Se corrigieron (curva SRTM completa para El Quimbo; columnas de GRanD
+  para la presa) y se repitieron los pasos 12–14 (4 min). Respaldo de las curvas
+  originales en WSL `~/crw/respaldo_aec_20261229/`.
+- **Diagnóstico de la serie de área** (ver M8): el radar Sentinel-1 solo sigue el volumen
+  de XM mucho mejor que la fusión TMS-OS. Resultado de RAT tal cual (TMS-OS) frente a XM,
+  El Quimbo: ΔS entre fechas r = 0,00, NSE −10,8; salidas NSE −20, KGE −2,4. Con radar +
+  curva + desplazamiento: volumen útil en validación 2025–2026 NSE 0,81, KGE 0,77,
+  r 0,95, RMSE 165 Mm³ (≈ 7 % de la capacidad útil), PBIAS −5,7 %; en ajuste 2022–2024
+  NSE 0,55, KGE 0,78.
+- Exportación (`pipeline/rat_export.py`): se quitan fechas anteriores a 2022-01-01 (spin-up
+  de VIC: el primer día daba 0,27 m³/s) y fechas repetidas (RAT repitió 2022-03-14 en el
+  área; se conserva la última, igual que TMS-OS).
+- Página: sección satelital con área (radar y TMS-OS), volumen útil satelital frente a
+  XM con el periodo de ajuste sombreado, aportes VIC frente a XM y tabla de métricas.
+- Se guardaron en el repositorio la configuración de RAT (sin la ruta de credenciales),
+  la curva de El Quimbo y la estación de ruteo corregida (`operacion/config/`,
+  `operacion/aec/`).
+
 ---
 
 ## Pendientes
 
-- Terminar la corrida histórica (área satelital de El Quimbo) y publicar la sección RAT.
 - Registrar la tarea programada en Windows y verificar la primera corrida automática.
 - Calibrar VIC (estacionalidad) y evaluar otras lluvias (CHIRPS, ERA5) para el pico de
   junio–julio.
 - Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).
 - Corregir la ruta de CHIRPS-GEFS para el pronóstico.
 - Ampliar el periodo a 2016 y el piloto a los demás embalses.
-- Curvas área-elevación-volumen oficiales (pedir a Enel) para validar la AEC del DEM.
+- Curvas área-elevación-volumen oficiales (pedir a Enel) para validar la AEC del DEM y
+  reemplazar el desplazamiento empírico c.
+- Revisar en modo operativo que RAT conserve el histórico del radar (archivo `_12d_sar`).
+- Calcular salidas con el ΔS del radar (mensual) en lugar del de TMS-OS.
+- Proponer a RAT (upstream): corrección del falso espejo de agua y uso de la serie de
+  radar cuando la óptica es escasa.

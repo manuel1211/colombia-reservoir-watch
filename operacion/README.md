@@ -25,3 +25,11 @@ GitHub Actions publica la página al recibir el push.
   con HydroBASINS (6 725 frente a 6 666 km²); en la celda original incluía el río Páez.
 - Earth Engine: cuenta de servicio del proyecto del usuario; la clave y `secrets.ini`
   están fuera del repositorio.
+
+## Archivos de la corrida que no genera RAT
+
+- `aec/6929_El_Quimbo.csv`: curva área-elevación SRTM completa de El Quimbo. RAT la recorta
+  por un falso espejo de agua si la genera él mismo (ver `BITACORA.md`, M6).
+- `config/basin_station_latlon.csv`: estación de ruteo de El Quimbo movida a la celda cuyo
+  área de drenaje coincide con HydroBASINS.
+- `config/alto_magdalena.yml`: configuración de RAT (la ruta de `secrets.ini` se omite).

@@ -76,39 +76,72 @@ def metricas(obs: pd.Series, sim: pd.Series) -> dict | None:
     }
 
 
-def bloque_satelital(id_: str, df: pd.DataFrame) -> dict | None:
-    """Series de RAT y su comparación con XM para un embalse, si hay salidas de RAT."""
+# Volumen satelital: el volumen de la curva área-elevación se lleva al volumen útil de XM
+# con un desplazamiento constante (la mediana de V_xm − V_curva) estimado solo hasta esta
+# fecha; las métricas que se publican son las del periodo posterior (validación).
+CALIBRACION_HASTA = pd.Timestamp("2024-12-31")
+
+
+def leer_rat(id_: str) -> pd.DataFrame | None:
     ruta = RAT / f"{id_}.csv"
     if not ruta.exists():
         return None
-    rat = pd.read_csv(ruta, parse_dates=["fecha"]).set_index("fecha").sort_index()
-    obs = rat.dropna(subset=["area_km2"])
-    # Almacenamiento: cambio entre fechas satelitales consecutivas, RAT (dS) frente a XM (diferencia de volumen útil).
-    v_xm = df["volumen_util_mm3"].reindex(obs.index)
-    ds_xm = v_xm.diff()
-    ds_rat = obs["dS_mm3"]
-    base = v_xm.dropna().index.min() if v_xm.notna().any() else None
-    acum_rat = ds_rat.fillna(0).cumsum()
-    if base is not None:
-        acum_rat = acum_rat - acum_rat.loc[base]
-    acum_xm = v_xm - (v_xm.loc[base] if base is not None else np.nan)
-    diario = rat.reindex(df.index)
-    return {
-        "fechas": list(obs.index.strftime("%Y-%m-%d")),
-        "area_km2": redondear(obs["area_km2"], 2),
-        "cota_m": redondear(obs["cota_m"], 1),
-        "dS_acum_rat_mm3": redondear(acum_rat, 1),
-        "dV_acum_xm_mm3": redondear(acum_xm, 1),
-        "aporte_rat_m3s": redondear(diario["aporte_m3s"], 1),
-        "salida_rat_m3s": redondear(diario["salida_m3s"], 1),
-        "inicio": rat.index.min().strftime("%Y-%m-%d"),
-        "fin": rat.index.max().strftime("%Y-%m-%d"),
-        "metricas": {
-            "almacenamiento": metricas(ds_xm, ds_rat),
-            "aporte": metricas(df["aporte_m3s"], diario["aporte_m3s"]),
-            "salida": metricas(df["salida_m3s"], diario["salida_m3s"]),
-        },
-    }
+    return pd.read_csv(ruta, parse_dates=["fecha"]).set_index("fecha").sort_index()
+
+
+def fila(variable: str, periodo: str, unidad: str, m: dict | None) -> dict:
+    return {"variable": variable, "periodo": periodo, "unidad": unidad, "m": m}
+
+
+def bloque_satelital(e: dict, df: pd.DataFrame) -> dict | None:
+    """Series satelitales y de modelación de RAT, y su comparación con XM."""
+    rat = leer_rat(e["id"])
+    if rat is None:
+        return None
+    filas = []
+    out = {"inicio": rat.index.min().strftime("%Y-%m-%d"), "fin": rat.index.max().strftime("%Y-%m-%d")}
+
+    # Área: radar Sentinel-1 solo y fusión TMS-OS de RAT.
+    sar = rat.dropna(subset=["area_sar_km2"]) if "area_sar_km2" in rat else rat.iloc[0:0]
+    tms = rat.dropna(subset=["area_km2"])
+    out["fechas_sar"] = list(sar.index.strftime("%Y-%m-%d"))
+    out["area_sar_km2"] = redondear(sar.get("area_sar_km2", pd.Series(dtype=float)), 2)
+    out["fechas_tmsos"] = list(tms.index.strftime("%Y-%m-%d"))
+    out["area_tmsos_km2"] = redondear(tms["area_km2"], 2)
+
+    # Volumen útil estimado con el área de radar.
+    out["vol_sat_mm3"] = None
+    if e.get("volumen_satelital") and len(sar):
+        v_xm = df["volumen_util_mm3"].reindex(sar.index)
+        dif = (v_xm - sar["vol_curva_mm3"]).dropna()
+        cal = dif[dif.index <= CALIBRACION_HASTA]
+        if len(cal) >= 10:
+            desplazamiento = float(cal.median())
+            v_sat = sar["vol_curva_mm3"] + desplazamiento
+            out["vol_sat_mm3"] = redondear(v_sat, 1)
+            out["desplazamiento_mm3"] = round(desplazamiento, 1)
+            out["calibracion_hasta"] = CALIBRACION_HASTA.strftime("%Y-%m-%d")
+            val = v_sat.index > CALIBRACION_HASTA
+            filas.append(fila("Volumen útil satelital", f"validación (desde {CALIBRACION_HASTA.year + 1})", "Mm³", metricas(v_xm[val], v_sat[val])))
+            filas.append(fila("Volumen útil satelital", f"ajuste (hasta {CALIBRACION_HASTA.year})", "Mm³", metricas(v_xm[~val], v_sat[~val])))
+
+    # Aportes simulados. Si XM reporta solo la cuenca propia, se resta el aporte simulado
+    # del embalse de aguas arriba (p. ej., Betania CP = Betania − El Quimbo).
+    aporte = rat["aporte_m3s"]
+    if e.get("rat_restar_aporte_de"):
+        arriba = leer_rat(e["rat_restar_aporte_de"])
+        if arriba is not None:
+            aporte = aporte - arriba["aporte_m3s"].reindex(aporte.index)
+    diario = aporte.reindex(df.index)
+    out["aporte_rat_m3s"] = redondear(diario, 1)
+    out["aporte_cuenca_propia"] = bool(e.get("rat_restar_aporte_de"))
+    filas.append(fila("Aportes (VIC sin calibrar)", "diario", "m³/s", metricas(df["aporte_m3s"], diario)))
+    filas.append(fila("Aportes (VIC sin calibrar)", "mensual", "m³/s", metricas(df["aporte_m3s"].resample("MS").mean(), diario.resample("MS").mean())))
+    # Salidas de RAT (aportes simulados − ΔS de TMS-OS, entre fechas satelitales).
+    filas.append(fila("Salidas (RAT)", "entre fechas satelitales", "m³/s", metricas(df["salida_m3s"], rat["salida_m3s"].reindex(df.index))))
+    out["metricas"] = filas
+    out["nota"] = e.get("nota_satelital", "")
+    return out
 
 
 def main() -> None:
@@ -193,7 +226,7 @@ def main() -> None:
             "aporte_media_hist_m3s": redondear(df["aporte_media_hist_m3s"], 1),
             "salida_m3s": redondear(df["salida_m3s"], 1),
             "climatologia": clim,
-            "satelite": bloque_satelital(e["id"], df),
+            "satelite": bloque_satelital(e, df),
         }
         item["con_satelite"] = out["satelite"] is not None
         (SALIDA / f"{e['id']}.json").write_text(json.dumps(out, separators=(",", ":")), encoding="utf-8")

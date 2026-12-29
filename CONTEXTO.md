@@ -1,6 +1,6 @@
 # Contexto para retomar el trabajo
 
-Estado al **2026-12-29, ~00:30 (hora de Colombia)**. Este archivo dice dónde está todo, qué
+Estado al **2026-12-29, ~01:30 (hora de Colombia)**. Este archivo dice dónde está todo, qué
 estaba corriendo y cómo retomarlo si el equipo se apaga. La historia completa, los métodos
 y la justificación de cada decisión están en [`BITACORA.md`](BITACORA.md); la operación
 diaria en [`operacion/README.md`](operacion/README.md).
@@ -39,30 +39,31 @@ usuario), NASA Earthdata (archivo `_netrc` del usuario), GitHub (`gh`, cuenta
 
 ## 3. Qué estaba corriendo y cómo retomarlo
 
-| Proceso | Cómo saber si terminó | Si se interrumpió |
+| Proceso | Estado | Si se interrumpió |
 |---|---|---|
-| Corrida histórica de RAT 2022-01-01 a 2026-12-25 (iba en el paso 10: área satelital de El Quimbo; Betania ya completo) | Existe `~/crw/run_done.txt` y `final_outputs/sarea_tmsos/` tiene `El_Quimbo` y `Betania` | En WSL: `~/crw/run_quimbo.sh` (repite todo; la hidrología tarda ~30 min y el área ~3–4 h). Para repetir solo el área y lo posterior, copiar la configuración con `steps: [9, 10, 12, 13, 14]` y correr `rat run -p <archivo>` con las variables `IMERG_BBOX` e `IMERG_NC_CACHE` del script |
-| Descarga IMERG 2013-07-20 a 2019-07-19 (para ampliar a 2016) | La caché tiene ~4 900 archivos | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
-| Proceso que mantiene despierto el PC (10 h) | — | No hace falta retomarlo |
+| Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetir todo: `~/crw/run_quimbo.sh` en WSL (~4 h). Solo pasos 12–14: `rat run -p ~/crw/config/alto_magdalena_post.yml` (4 min) |
+| Descarga IMERG 2013-07-20 a 2019-07-19 (para ampliar a 2016) | En curso | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
+| Proceso que mantiene despierto el PC (10 h desde ~00:30) | En curso | No hace falta retomarlo |
 
-Ojo: la hidrología (pasos 1–8) ya se corrió aparte con el relleno de viento y la estación
-corregida; la corrida histórica principal usa esos resultados en los pasos 13–14. Si se
-repite `run_quimbo.sh` completo, el archivo de estación corregido se conserva (RAT solo
-lo crea si no existe).
+Archivos que la corrida necesita y que no crea RAT (copias en el repositorio):
+- `operacion/aec/6929_El_Quimbo.csv` → `~/crw/data/magdalena/basins/alto_magdalena/post_processing/post_processing_gee_aec/`
+- `operacion/config/basin_station_latlon.csv` → `~/crw/data/magdalena/basins/alto_magdalena/ro/pars/`
+- `operacion/config/alto_magdalena.yml` → `~/crw/config/` (poner la ruta real de `secrets.ini`)
+
+Después de cada corrida: en WSL, con el entorno de RAT,
+`python pipeline/rat_export.py ~/crw/data/magdalena/basins/alto_magdalena/final_outputs 2022-01-01`
+y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer push).
 
 ## 4. Pasos siguientes (en orden)
 
-1. Al terminar la corrida histórica: en WSL,
-   `python /mnt/e/Documentos/Code/RAT/colombia-reservoir-watch/pipeline/rat_export.py ~/crw/data/magdalena/basins/alto_magdalena/final_outputs`
-   → `data/rat/el-quimbo.csv` y `data/rat/betania.csv`. Luego `python site/build_site.py`,
-   revisar la página en local y hacer push (GitHub Actions publica).
-2. Probar `operacion/diario.ps1` a mano y registrar la tarea programada de Windows
-   (diaria 06:00, «ejecutar en cuanto sea posible» si el equipo estaba apagado).
-3. Diagnóstico de estacionalidad: comparar lluvia mensual de la cuenca IMERG frente a
-   CHIRPS (Earth Engine) y frente a los aportes de XM.
-4. Ampliar la serie a 2016–2026 (nueva corrida con inicio 2016-01-01).
-5. Calibrar VIC; reemplazar el viento climatológico (ERA5 requiere cuenta Copernicus del
-   usuario); corregir la ruta de CHIRPS-GEFS para el pronóstico; ampliar a otros embalses.
+1. Probar `operacion/diario.ps1` a mano y registrar la tarea programada de Windows
+   (diaria 06:00, «ejecutar en cuanto sea posible» si el equipo estaba apagado). Verificar
+   que el modo operativo conserve el histórico de radar.
+2. Diagnóstico de estacionalidad de VIC: lluvia mensual de la cuenca IMERG frente a CHIRPS
+   (Earth Engine) y frente a los aportes de XM.
+3. Ampliar la serie a 2016–2026 (nueva corrida con inicio 2016-01-01).
+4. Calibrar VIC; viento real (ERA5 requiere cuenta Copernicus del usuario); ruta de
+   CHIRPS-GEFS para el pronóstico; otros embalses.
 
 ## 5. Hallazgos que condicionan todo
 
@@ -76,3 +77,8 @@ lo crea si no existe).
 - El disco virtual de WSL está en C:; no descomprimir parámetros VIC de otros continentes.
 - VIC sin calibrar: volumen anual de aportes correcto en El Quimbo (+0,6 %), estacionalidad
   equivocada (pico simulado mar–abr; observado jun–jul).
+- La fusión TMS-OS de RAT no sirve en el Alto Magdalena por nubosidad; el radar Sentinel-1
+  solo sí (volumen útil de El Quimbo, validación 2025–2026: NSE 0,81). Betania no es
+  observable por área. Detalle en `BITACORA.md`, M6 y M8.
+- La curva área-elevación de El Quimbo debe ser la completa de `operacion/aec/`; si RAT la
+  regenera, la recorta mal.

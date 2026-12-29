@@ -1,0 +1,137 @@
+GLOBAL:
+  steps:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 12
+  - 13
+  - 14
+  cleaning: false
+  project_dir: /home/<usuario>/rat_eval/rat_project
+  data_dir: /home/<usuario>/crw/data
+  basin_shpfile: /home/<usuario>/crw/basins/alto_magdalena.json
+  basin_shpfile_column_dict:
+    id: basin_id
+  elevation_tif_file: /home/<usuario>/rat_eval/rat_project/global_data/global_elevation_data/World_e-Atlas-UCSD_SRTM30-plus_v8.tif
+  multiprocessing: 6
+  multiple_basin_run: false
+  basins_metadata: /home/<usuario>/rat_eval/rat_project/params/basins_metadata.csv
+BASIN:
+  region_name: magdalena
+  basin_name: alto_magdalena
+  basin_id: 1
+  spin_up: true
+  start: 2022-01-01
+  end: 2026-12-25
+  vic_init_state:
+  rout_init_state:
+METSIM:
+  metsim_env: /home/<usuario>/rat_eval/rat_project/models/metsim
+  metsim_param_file: /home/<usuario>/rat_eval/rat_project/params/metsim/params.yaml
+  metsim_domain_file:
+  historical_precipitation:
+VIC:
+  vic_env: /home/<usuario>/rat_eval/rat_project/models/vic
+  vic_param_file: /home/<usuario>/rat_eval/rat_project/params/vic/vic_params.txt
+  vic_global_data: true
+  vic_global_param_dir: /home/<usuario>/rat_eval/rat_project/global_data/global_vic_params
+  vic_basin_continent_param_filename: samerica_params.nc
+  vic_basin_continent_domain_filename: samerica_domain.nc
+  vic_soil_param_file:
+  vic_domain_file:
+VIC PARAMETERS:
+ROUTING:
+  route_model: /home/<usuario>/rat_eval/rat_project/models/routing/rout
+  route_param_file: /home/<usuario>/rat_eval/rat_project/params/routing/route_param.txt
+  global_flow_dir_tif_file: /home/<usuario>/rat_eval/rat_project/global_data/global_drt_flow_file/global_drt_flow_16th.tif
+  replace_flow_directions:
+    1: 3
+    4: 5
+    2: 4
+    8: 6
+    16: 7
+    32: 8
+    64: 1
+    128: 2
+    255: 0
+  station_global_data: true
+  stations_vector_file: /home/<usuario>/rat_eval/rat_project/global_data/global_dam_data/GRanD_dams_v1_3_filtered.shp
+  stations_vector_file_columns_dict:
+    id_column: GRAND_ID
+    name_column: DAM_NAME
+    lon_column: LONG_DD
+    lat_column: LAT_DD
+  station_latlon_path:
+ROUTING PARAMETERS:
+  velocity: 1.5
+  diff: 800
+  xmask: 5000
+  fraction: 1
+  input_file_precision: 2
+  uh: /home/<usuario>/rat_eval/rat_project/params/routing/uh.txt
+GEE:
+  reservoir_vector_file: /home/<usuario>/rat_eval/rat_project/global_data/global_grand_data/GRanD_Version_1_3/GRanD_reservoirs_v1_3.shp
+  reservoir_vector_file_columns_dict:
+    id_column: GRAND_ID
+    dam_name_column: DAM_NAME
+    area_column: AREA_SKM
+    dam_lat: LAT_DD
+    dam_lon: LONG_DD
+    dam_height: DAM_HGT_M
+  bot_filter:
+    apply: false
+    bias_threshold: 9
+    outlier_threshold: 8
+    trend_threshold: 9
+ALTIMETER:
+  altimeter_tracks: /home/<usuario>/rat_eval/rat_project/global_data/global_altimetry/j3_tracks.geojson
+  geoid_grid: /home/<usuario>/rat_eval/rat_project/global_data/global_altimetry/geoidegm2008grid.mat
+  last_cycle_number: 226
+  reservoirs_csv_file:
+  only_for_range: false
+POST_PROCESSING:
+  aec_dir:
+  catchment_vector_file:
+  catchment_vector_file_columns_dict:
+    id_column: GRAND_ID
+    dam_name_column: DAM_NAME
+CLEAN_UP:
+  clean_processing: false
+  clean_metsim: false
+  clean_vic: false
+  clean_routing: false
+  clean_gee: false
+  clean_altimetry: false
+  clean_basin_parameter_files: false
+  clean_basin_meteorological_data: false
+  clean_previous_outputs: false
+CONFIDENTIAL:
+  secrets: <ruta al secrets.ini, fuera del repositorio>
+PLUGINS:
+  resorr: false
+  forecast: false
+  forecast_lead_time: 15
+  forecast_gen_start_date: end_date
+  forecast_gen_end_date:
+  forecast_rule_curve_dir:
+  forecast_reservoir_shpfile_column_dict:
+    column_id: GRAND_ID
+    column_capacity: CAP_MCM
+  forecast_vic_init_state:
+  forecast_rout_init_state:
+  forecast_storage_scenario:
+  - ST
+  - GO
+  - GC
+  - RC
+  forecast_storage_change_percent_of_smax:
+  - 20
+  - 10
+  - 5

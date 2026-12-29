@@ -15,4 +15,4 @@ if grep -aq "Error Executing Step" "$RUNLOG"; then
   echo "RAT terminó con errores; no se exportan resultados" >&2
   exit 1
 fi
-python "$REPO/pipeline/rat_export.py" ~/crw/data/magdalena/basins/alto_magdalena/final_outputs
+python "$REPO/pipeline/rat_export.py" ~/crw/data/magdalena/basins/alto_magdalena/final_outputs 2022-01-01
