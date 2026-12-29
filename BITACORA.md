@@ -20,7 +20,7 @@ Documentos relacionados:
 | Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
 | RAT, piloto Alto Magdalena (El Quimbo, Betania) | 2016–2026 publicado; operación diaria activa; volumen satelital de El Quimbo validado (NSE 0,86 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
 | Calibración hidrológica | Pendiente | — |
-| Proyección de volumen a 90 días (El Quimbo) | En línea: análogos históricos desde la última fecha de radar; habilidad 0,08–0,21 frente a persistencia, banda P10–P90 con cobertura 78–80 % | `site/proyeccion.py`, M10 |
+| Proyección de volumen a 90 días (El Quimbo) | En línea: análogos históricos ponderados por El Niño (ONI) desde la última fecha de radar; habilidad 0,07–0,23 frente a persistencia, banda P10–P90 con cobertura 79–80 % | `site/proyeccion.py`, M10 |
 | Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
 
 Decisiones vigentes:
@@ -243,39 +243,89 @@ Se eligió así porque VIC aún no está calibrado (KGE mensual 0,21, pico desfa
 y el plugin de pronóstico de RAT está roto (CHIRPS-GEFS); un pronóstico basado en ellos
 sería peor que este.
 
-**Mediana (análogos de cambio de volumen).** Con t0 la última fecha de radar y V0 su
-volumen satelital, para cada año y de operación (desde `proyeccion_analogos_desde` = 2016,
-primer año completo con El Quimbo lleno) se toma, de XM, la trayectoria
+**Trayectorias análogas.** Con t0 la última fecha de radar y V0 su volumen satelital,
+para cada año y de operación (desde `proyeccion_analogos_desde` = 2016, primer año
+completo con El Quimbo lleno) se toma, de XM,
 
     ΔV_y(k) = V_y(a + k) − V_y(a),   a = mismo día del año que t0,  k = 0..90
 
-y la proyección del año y es clip(V0 + ΔV_y(k), 0, capacidad útil actual). La mediana
-entre años es la línea central. Se exige ≥ 5 años; un año se descarta si le falta el
-dato inicial o más del 10 % de los días (los huecos menores se interpolan).
-29 de febrero → 28 de febrero.
+y la trayectoria del año y es clip(V0 + ΔV_y(k), 0, capacidad útil actual). Se exige
+≥ 5 años; un año se descarta si le falta el dato inicial o más del 10 % de los días (los
+huecos menores se interpolan). 29 de febrero → 28 de febrero.
 
-**Banda P10–P90 (calibrada con errores).** Con solo ~10 análogos, los cuantiles directos
-entre años dan una banda demasiado estrecha: en la evaluación, P10–P90 de los análogos
-contuvo el valor real el 52–68 % de las veces en lugar del 80 %. Por eso la banda es
-mediana + cuantiles 10 y 90 de los errores (obs XM − mediana) observados en la evaluación
-retrospectiva, por horizonte k. Como los inicios de la evaluación son fechas de radar,
-la banda incluye tanto el error del satélite (en k = 0) como el del método.
+**Ponderación por El Niño – Oscilación del Sur (ENSO).** Cada año pesa
 
-**Evaluación retrospectiva.** Inicios: todas las fechas de radar desde 2017 cuya ventana
-de 90 días tiene datos XM (289 inicios). Cada inicio excluye su propio año como análogo
-(no usa su propio futuro); sí usa años posteriores, que en operación real no existirían,
-lo que hace la evaluación algo optimista. Referencia: persistencia (V(t0+k) = V0 satelital).
-Habilidad = 1 − RMSE/RMSE_persistencia. Cobertura: los cuantiles se estiman sin el año
-del inicio evaluado.
+    w_y = exp(−(ONI_y − ONI_t0)² / (2σ²)),   σ = 1,0 °C  (`ENSO_SIGMA`)
 
-| Horizonte | RMSE proyección | RMSE persistencia | Habilidad | Cobertura P10–P90 |
+con ONI el Índice Oceánico El Niño de NOAA CPC (anomalía de temperatura del mar en
+Niño 3.4, media de 3 meses; `pipeline/oni_update.py` → `data/indices/oni.csv`). En cada
+fecha se usa solo el ONI ya publicado: la temporada que termina el mes anterior a
+(fecha − 10 días) (`DIAS_PUBLICACION`), lo mismo en la evaluación que en la operación,
+para no usar información futura. La línea central es la mediana ponderada; la mediana
+sin ponderar se muestra como referencia. n efectivo de años = 1/Σw̃², con w̃ los pesos
+normalizados.
+
+Por qué el ONI: en Colombia El Niño reduce la lluvia, sobre todo de diciembre a febrero.
+En los datos, la correlación de Spearman entre el ONI en t0 y ΔV a 90 días (XM) es −0,32
+para inicios en enero–marzo y −0,34 en octubre–diciembre (El Niño → más descenso), +0,29
+en abril–junio y +0,08 en julio–septiembre.
+
+Elección de σ (evaluación con 289 inicios; RMSE a 30 / 60 / 90 días, Mm³):
+
+| Variante | Todos | \|ONI\| ≥ 1 (41 inicios) | El Niño (ONI ≥ 0,5) | La Niña (ONI ≤ −0,5) |
 |---|---|---|---|---|
-| 15 d | 155 Mm³ | 169 Mm³ | 0,08 | 78 % |
-| 30 d | 202 Mm³ | 236 Mm³ | 0,15 | 80 % |
-| 60 d | 287 Mm³ | 358 Mm³ | 0,20 | 79 % |
-| 90 d | 353 Mm³ | 449 Mm³ | 0,21 | 79 % |
+| Sin ponderar | 202 / 287 / 353 | 259 / 415 / 539 | 195 / 250 / 275 | 208 / 334 / 441 |
+| σ = 0,3 | 225 / 321 / 405 | 271 / 421 / 555 | 218 / 294 / 335 | 256 / 409 / 566 |
+| σ = 0,5 | 208 / 293 / 361 | 251 / 407 / 517 | 203 / 269 / 306 | 219 / 347 / 463 |
+| σ = 0,8 | 203 / 281 / 343 | 233 / 369 / 486 | 182 / 230 / 268 | 221 / 338 / 446 |
+| σ = 1,2 | 201 / 279 / 347 | 229 / 356 / 483 | 177 / 217 / 258 | 216 / 335 / 449 |
+| 3 vecinos | 221 / 311 / 382 | 231 / 395 / 543 | 186 / 253 / 294 | 246 / 362 / 488 |
+| 5 vecinos | 207 / 290 / 358 | 236 / 381 / 500 | 186 / 237 / 278 | 221 / 346 / 450 |
 
-(Capacidad útil ≈ 2.288 Mm³: el RMSE a 90 días equivale a ~15 % de la capacidad.)
+(tabla generada con una versión preliminar de la regla de publicación del ONI; script
+`analisis/proyeccion_enso.py`). σ entre 0,8 y 1,2 mejora en todos los grupos salvo La
+Niña, donde empata; los núcleos estrechos (σ ≤ 0,5, 3 vecinos) empeoran porque dejan muy
+pocos años. Se tomó σ = 1,0, en medio del intervalo bueno, sin afinar más para no
+sobreajustar con solo 10 años.
+
+**Banda P10–P90 (calibrada con errores).** Con ~10 análogos (o ~2 efectivos con la
+ponderación), los cuantiles entre años dan una banda demasiado estrecha: P10–P90 de los
+análogos sin ponderar contuvo el valor real solo el 52–68 % de las veces. Por eso la banda
+es mediana + cuantiles 10 y 90 de los errores (obs XM − mediana ponderada) de la
+evaluación retrospectiva, por horizonte k. Como los inicios son fechas de radar, la banda
+incluye el error del satélite (k = 0) y el del método.
+
+Si |ONI_t0| ≥ 1 (`ENSO_FUERTE`), esos cuantiles se multiplican por
+k(h) = RMSE(inicios fuertes) / RMSE(todos), con k ≥ 1. Los inicios fuertes son 39, de
+solo 6 años: estimar sus propios cuantiles dio cobertura de 59–69 % (sobreconfiada);
+escalar los de todos dio 74–85 %, la más cercana a 80 % entre las opciones probadas
+(propios, todos, escalados, unión de ambos, P5–P95 de todos).
+
+**Evaluación retrospectiva.** Inicios: todas las fechas de radar desde 2017 cuya ventana de
+90 días tiene datos XM (289). Cada inicio excluye su propio año como análogo; sí usa años
+posteriores, que en operación real no existirían: la evaluación es algo optimista.
+Referencia: persistencia (V(t0+k) = V0 satelital). Habilidad = 1 − RMSE/RMSE_persistencia.
+Cobertura: la banda se estima sin el año del inicio evaluado.
+
+| Grupo | Horizonte | RMSE proyección | RMSE sin ENSO | RMSE persistencia | Habilidad | Cobertura |
+|---|---|---|---|---|---|---|
+| Todos (289) | 15 d | 157 | 155 | 169 | 0,07 | 79 % |
+| | 30 d | 201 | 202 | 236 | 0,15 | 79 % |
+| | 60 d | 279 | 287 | 358 | 0,22 | 80 % |
+| | 90 d | 347 | 353 | 449 | 0,23 | 80 % |
+| \|ONI\| ≥ 1 (39) | 15 d | 169 | 177 | 190 | 0,11 | 62 % |
+| | 30 d | 231 | 260 | 281 | 0,18 | 74 % |
+| | 60 d | 364 | 419 | 436 | 0,17 | 85 % |
+| | 90 d | 485 | 540 | 588 | 0,17 | 77 % |
+
+(Mm³; capacidad útil ≈ 2.288 Mm³.) La ponderación casi no cambia el promedio general, pero
+reduce el error 10–13 % a 30–90 días en eventos fuertes, que es cuando más importa.
+
+**Limitación importante (diciembre de 2026).** El ONI de SON 2026 es +2,73, más extremo
+que cualquier año análogo (el mayor es 2023 con +1,74). La proyección queda dominada por
+2023 (69 %), 2018 (18 %) y 2019 (10 %), ~2 años efectivos, y extrapola: un evento más
+fuerte que 2023 puede bajar más. La página lo advierte automáticamente cuando |ONI_t0|
+supera el de todos los análogos.
 
 **Alternativa descartada: balance con aportes análogos y salida constante.**
 V0 + Σ(I_y − Ō_30)·0,0864, con Ō_30 la salida media de los 30 días previos. Habilidad
@@ -286,10 +336,11 @@ de operación, no los datos. Script: `analisis/proyeccion_backtest.py`.
 
 **Qué cambiar y dónde.**
 - Años análogos: `proyeccion_analogos_desde` en `config/embalses.json`.
-- Horizonte y horizontes de la tabla: `HORIZONTE`, `HORIZONTES_TABLA` en `site/proyeccion.py`.
-- Mejoras previstas: ponderar análogos por fase ENSO (ONI) del año; usar aportes de VIC
-  calibrado con lluvia pronosticada para los primeros 15 días; escenarios de operación
-  explícitos (salida = turbinado mínimo / máximo) una vez se tenga la regla de operación.
+- `HORIZONTE`, `HORIZONTES_TABLA`, `ENSO_SIGMA`, `ENSO_FUERTE`, `DIAS_PUBLICACION` en
+  `site/proyeccion.py`.
+- Mejoras previstas: usar el pronóstico oficial de ENSO (IRI/CPC) en lugar del ONI
+  observado; aportes de VIC calibrado con lluvia pronosticada para los primeros 15 días;
+  escenarios de operación explícitos una vez se tenga la regla de operación.
 
 ---
 
@@ -574,10 +625,32 @@ por satélite, que es parte del objetivo.
   seca de enero–marzo en los años 2016–2025.
 - Se actualiza sola: se recalcula en cada publicación diaria con la última fecha de radar.
 
+## 2026-12-29 — Ajuste de la proyección por El Niño / La Niña
+
+**Motivo.** Pedido del usuario, siguiente mejora propuesta para la proyección.
+
+**Hecho.**
+- `pipeline/oni_update.py` descarga el ONI de NOAA CPC (público, sin credenciales) a
+  `data/indices/oni.csv`; GitHub Actions lo actualiza a diario y lo guarda con los datos
+  de XM. Si NOAA no responde, se usa la copia guardada.
+- Evaluadas 7 variantes de ponderación (tabla en M10); elegido núcleo gaussiano σ = 1,0.
+- Banda ensanchada para eventos fuertes (escala por razón de RMSE; criterios en M10).
+- Página: línea de la mediana sin ajuste, ONI vigente, años que más pesan, n efectivo,
+  advertencia de extrapolación y tabla separada para eventos fuertes.
+
+**Resultado (inicio 2026-12-17, 1.843 Mm³ por radar).** ONI SON 2026 = +2,73, El Niño
+muy fuerte. Mediana al 2027-03-17: 1.021 Mm³ (45 % de la capacidad útil), banda
+431–1.630 Mm³; sin ponderar sería 1.356 Mm³ (59 %). La diferencia viene sobre todo del
+descenso de 2023-24, el El Niño más parecido del registro.
+
+**Observación.** El volumen de radar del 17 de diciembre (1.843 Mm³) quedó ~90 Mm³ por
+encima de XM; por eso la mediana arranca alta frente a lo que XM reporta después. Está
+dentro del error del satélite (RMSE de validación 140 Mm³) y la banda lo incluye.
+
 ## Pendientes
 
 - Verificar la primera corrida automática con un día nuevo (2026-12-30).
-- Proyección: ponderar análogos por ENSO y probar inicio con XM para los demás embalses.
+- Proyección: usar el pronóstico oficial de ENSO (IRI/CPC); probar inicio con XM para los demás embalses.
 - Calibrar VIC: flujo base y capa profunda (ver diagnóstico del 2026-12-29); comparar
   lluvia satelital con pluviómetros del IDEAM en la vertiente oriental.
 - Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).

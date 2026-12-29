@@ -31,11 +31,14 @@ jobs:
       - name: Actualizar series de XM (últimos 10 días)
         timeout-minutes: 10
         run: python -u pipeline/xm_update.py
+      - name: Actualizar el índice ONI de NOAA (El Niño / La Niña)
+        timeout-minutes: 5
+        run: python -u pipeline/oni_update.py
       - name: Guardar las series actualizadas en el repositorio
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/xm
+          git add data/xm data/indices
           if git diff --cached --quiet; then
             echo "Sin cambios en las series"
           else

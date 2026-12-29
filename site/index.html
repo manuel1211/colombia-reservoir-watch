@@ -140,7 +140,7 @@ a { color: var(--series-1); }
       <p class="small muted" id="s-proy"></p>
       <div id="g-proy" class="plot"></div>
       <div id="tabla-proy"></div>
-      <p class="small muted">Cómo se probó: se repitió la proyección desde cada fecha de radar de 2017 a 2026 y se comparó con el volumen que luego reportó XM. Habilidad = 1 − RMSE / RMSE de la persistencia (suponer que el volumen no cambia); 0 significa que no mejora a la persistencia. Cobertura: fracción de casos en que el valor real quedó dentro de la banda P10–P90 (el objetivo es 80 %), estimando la banda sin el año evaluado. Método y criterios: <a href="https://github.com/manuel1211/colombia-reservoir-watch/blob/main/BITACORA.md">bitácora, sección M10</a>.</p>
+      <p class="small muted">Cómo se probó: se repitió la proyección desde cada fecha de radar de 2017 a 2026 y se comparó con el volumen que luego reportó XM. Habilidad = 1 − RMSE / RMSE de la persistencia (suponer que el volumen no cambia); 0 significa que no mejora a la persistencia. Cobertura: fracción de casos en que el valor real quedó dentro de la banda P10–P90 (el objetivo es 80 %), estimando la banda sin el año evaluado. Con El Niño o La Niña fuerte la banda se ensancha en proporción al mayor error de esos casos. Índice ONI: <a href="https://www.cpc.ncep.noaa.gov/data/indices/oni.ascii.txt">NOAA CPC</a>. Método y criterios: <a href="https://github.com/manuel1211/colombia-reservoir-watch/blob/main/BITACORA.md">bitácora, sección M10</a>.</p>
     </div>
     <div class="grafica panel">
       <h3 id="t-aporte-rat">Aportes: modelo hidrológico frente a XM (m³/s)</h3>
@@ -331,7 +331,9 @@ function dibujarSatelite(i0) {
   pp.hidden = !pr;
   if (pr) {
     const ult = pr.fechas.length - 1;
-    document.getElementById('s-proy').textContent = `Parte del volumen estimado con radar el ${pr.inicio} (${fmt(pr.volumen_inicio_mm3, 0)} Mm³) y le suma cómo cambió el volumen, desde la misma fecha del año, en ${pr.n_analogos} años de operación (${pr.anios_analogos[0]}–${pr.anios_analogos[pr.anios_analogos.length - 1]}). Es una proyección estadística que repite el comportamiento histórico de lluvias y operación; no incluye pronóstico del tiempo ni decisiones futuras del operador. Mediana al ${pr.fechas[ult]}: ${fmt(pr.p50_mm3[ult], 0)} Mm³ (${fmt(pr.p50_mm3[ult] / pr.capacidad_util_mm3 * 100, 0)} % de la capacidad útil); banda P10–P90: ${fmt(pr.p10_mm3[ult], 0)}–${fmt(pr.p90_mm3[ult], 0)} Mm³.`;
+    const nino = pr.oni_inicio == null ? '' : pr.oni_inicio >= 0.5 ? 'El Niño' : pr.oni_inicio <= -0.5 ? 'La Niña' : 'condición neutral';
+    const top = pr.analogos.filter(a => a.peso >= 0.05).map(a => `${a.anio} (${fmt(a.peso * 100, 0)} %)`).join(', ');
+    document.getElementById('s-proy').textContent = `Parte del volumen estimado con radar el ${pr.inicio} (${fmt(pr.volumen_inicio_mm3, 0)} Mm³) y le suma cómo cambió el volumen desde la misma fecha del año en ${pr.analogos.length} años de operación (${Math.min(...pr.analogos.map(a => a.anio))}–${Math.max(...pr.analogos.map(a => a.anio))}). Cada año pesa según qué tan parecido era su índice El Niño (ONI) al actual` + (pr.oni_inicio == null ? '.' : `: ONI ${pr.oni_temporada} = ${fmt(pr.oni_inicio, 2)} (${nino}). Años que más pesan: ${top}; equivale a unos ${fmt(pr.n_analogos_efectivo, 0)} años independientes.`) + ` Mediana al ${pr.fechas[ult]}: ${fmt(pr.p50_mm3[ult], 0)} Mm³ (${fmt(pr.p50_mm3[ult] / pr.capacidad_util_mm3 * 100, 0)} % de la capacidad útil); banda P10–P90: ${fmt(pr.p10_mm3[ult], 0)}–${fmt(pr.p90_mm3[ult], 0)} Mm³. Sin tener en cuenta El Niño la mediana sería ${fmt(pr.p50_sin_enso_mm3[ult], 0)} Mm³. Es una proyección estadística que repite el comportamiento histórico de lluvias y operación; no incluye pronóstico del tiempo ni decisiones futuras del operador.` + (pr.oni_inicio != null && Math.abs(pr.oni_inicio) > Math.max(...pr.analogos.map(a => Math.abs(a.oni ?? 0))) ? ` Atención: el ONI actual es más extremo que el de cualquier año del registro, así que la proyección extrapola y puede quedarse corta.` : '');
     const x0 = new Date(pr.inicio); x0.setDate(x0.getDate() - 180);
     const ini180 = x0.toISOString().slice(0, 10);
     const iX = Math.max(0, s.fechas.findIndex(d => d >= ini180)), iS = Math.max(0, sat.fechas_sar.findIndex(d => d >= ini180));
@@ -340,6 +342,7 @@ function dibujarSatelite(i0) {
       { x: pr.fechas, y: pr.p10_mm3, type: 'scatter', mode: 'lines', line: { width: 0 }, fill: 'tonexty', fillcolor: css('--band-2'), name: 'Banda P10–P90', hoverinfo: 'skip' },
       { x: s.fechas.slice(iX), y: s.volumen_util_mm3.slice(iX), type: 'scatter', mode: 'lines', name: 'XM (reportado)', line: { color: css('--series-1'), width: 2 }, hovertemplate: '%{y:,.0f} Mm³' },
       { x: sat.fechas_sar.slice(iS), y: sat.vol_sat_mm3.slice(iS), type: 'scatter', mode: 'markers', name: 'Satélite (radar)', marker: punto(css('--series-2')), hovertemplate: '%{y:,.0f} Mm³' },
+      { x: pr.fechas, y: pr.p50_sin_enso_mm3, type: 'scatter', mode: 'lines', name: 'Mediana sin ajuste por El Niño', line: { color: css('--reference'), width: 1.5, dash: 'dot' }, hovertemplate: '%{y:,.0f} Mm³' },
       { x: pr.fechas, y: pr.p50_mm3, type: 'scatter', mode: 'lines', name: 'Proyección (mediana)', line: { color: css('--series-2'), width: 2, dash: 'dash' },
         customdata: pr.p10_mm3.map((v, i) => [v, pr.p90_mm3[i]]), hovertemplate: '%{y:,.0f} Mm³ (P10–P90: %{customdata[0]:,.0f}–%{customdata[1]:,.0f})' },
     ], layoutBase({
@@ -348,7 +351,8 @@ function dibujarSatelite(i0) {
       shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: pr.capacidad_util_mm3, y1: pr.capacidad_util_mm3, line: { color: css('--reference'), width: 1, dash: 'dot' } }],
       annotations: [{ xref: 'paper', x: 0, y: pr.capacidad_util_mm3, xanchor: 'left', yanchor: 'bottom', text: 'capacidad útil', showarrow: false, font: { size: 11, color: css('--text-secondary') } }],
     }), CONFIG);
-    document.getElementById('tabla-proy').innerHTML = `<table><thead><tr><th>Horizonte</th><th>Casos</th><th>RMSE proyección</th><th>RMSE persistencia</th><th>Habilidad</th><th>Cobertura P10–P90</th></tr></thead><tbody>${pr.evaluacion.map(f => `<tr><td>${f.h} días</td><td>${fmt(f.n, 0)}</td><td>${fmt(f.rmse, 0)} Mm³</td><td>${fmt(f.rmse_persistencia, 0)} Mm³</td><td>${fmt(f.habilidad, 2)}</td><td>${fmt(f.cobertura * 100, 0)} %</td></tr>`).join('')}</tbody></table>`;
+    const grupos = { todos: 'Todos los inicios', fuerte: 'Inicios con El Niño o La Niña fuerte (|ONI| ≥ 1)' };
+    document.getElementById('tabla-proy').innerHTML = `<table><thead><tr><th>Horizonte</th><th>Casos</th><th>RMSE proyección</th><th>RMSE sin ajuste ENSO</th><th>RMSE persistencia</th><th>Habilidad</th><th>Cobertura P10–P90</th></tr></thead><tbody>${Object.keys(grupos).filter(g => pr.evaluacion.some(f => f.grupo === g)).map(g => `<tr><td colspan="7"><strong>${grupos[g]}</strong></td></tr>` + pr.evaluacion.filter(f => f.grupo === g).map(f => `<tr><td>${f.h} días</td><td>${fmt(f.n, 0)}</td><td>${fmt(f.rmse, 0)} Mm³</td><td>${fmt(f.rmse_sin_enso, 0)} Mm³</td><td>${fmt(f.rmse_persistencia, 0)} Mm³</td><td>${fmt(f.habilidad, 2)}</td><td>${fmt(f.cobertura * 100, 0)} %</td></tr>`).join('')).join('')}</tbody></table>`;
   }
 
   document.getElementById('t-aporte-rat').textContent = sat.aporte_cuenca_propia ? 'Aportes de la cuenca propia: modelo hidrológico frente a XM (m³/s)' : 'Aportes: modelo hidrológico frente a XM (m³/s)';

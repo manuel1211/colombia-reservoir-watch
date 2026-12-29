@@ -15,11 +15,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from proyeccion import proyeccion
+from proyeccion import Oni, proyeccion
 
 RAIZ = Path(__file__).resolve().parents[1]
 XM = RAIZ / "data" / "xm"
 RAT = RAIZ / "data" / "rat"
+ONI_CSV = RAIZ / "data" / "indices" / "oni.csv"
 DOCS = RAIZ / "docs"
 SALIDA = DOCS / "data"
 MIN_ANIOS_CLIMATOLOGIA = 5
@@ -128,7 +129,8 @@ def bloque_satelital(e: dict, df: pd.DataFrame) -> dict | None:
             filas.append(fila("Volumen útil satelital", f"validación (desde {CALIBRACION_HASTA.year + 1})", "Mm³", metricas(v_xm[val], v_sat[val])))
             filas.append(fila("Volumen útil satelital", f"ajuste (hasta {CALIBRACION_HASTA.year})", "Mm³", metricas(v_xm[~val], v_sat[~val])))
             if e.get("proyeccion_analogos_desde"):
-                out["proyeccion"] = proyeccion(df["volumen_util_mm3"], df["capacidad_util_mm3"], v_sat, int(e["proyeccion_analogos_desde"]))
+                oni = Oni(pd.read_csv(ONI_CSV) if ONI_CSV.exists() else None)
+                out["proyeccion"] = proyeccion(df["volumen_util_mm3"], df["capacidad_util_mm3"], v_sat, int(e["proyeccion_analogos_desde"]), oni)
 
     # Aportes simulados. Si XM reporta solo la cuenca propia, se resta el aporte simulado
     # del embalse de aguas arriba (p. ej., Betania CP = Betania − El Quimbo).
