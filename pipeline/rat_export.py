@@ -107,7 +107,14 @@ def main() -> int:
         tabla.index.name = "fecha"
         tabla = tabla.round({"area_km2": 3, "cota_m": 2, "dS_mm3": 3, "aporte_m3s": 2, "salida_m3s": 2, "evaporacion_mm": 3,
                              "area_sar_km2": 3, "cota_sar_m": 2, "vol_curva_mm3": 1})
-        tabla.to_csv(SALIDA / f"{e['id']}.csv", date_format="%Y-%m-%d")
+        # RAT reescribe sus salidas finales en cada corrida; en modo operativo solo cubren los
+        # últimos días. Se combinan con lo ya exportado: el dato nuevo manda en las fechas
+        # repetidas y el histórico se conserva.
+        destino = SALIDA / f"{e['id']}.csv"
+        if destino.exists():
+            previo = pd.read_csv(destino, parse_dates=["fecha"]).set_index("fecha")
+            tabla = tabla.combine_first(previo)[list(dict.fromkeys(list(tabla.columns) + list(previo.columns)))]
+        tabla.to_csv(destino, date_format="%Y-%m-%d")
         print(f"{e['id']}: {len(tabla)} fechas, {tabla.index.min():%Y-%m-%d} a {tabla.index.max():%Y-%m-%d}")
     return 0
 
