@@ -226,7 +226,8 @@ En fechas comunes, con o = observado (XM) y s = simulado (RAT), n ≥ 10:
   Betania), con HydroBASINS nivel 12 (la mayor resolución disponible en Earth Engine).
 - **Periodo**: 2022–2026 para una primera corrida corta que incluye la sequía de El Niño
   2023–24; se ampliará a 2016 (primer año completo de El Quimbo lleno).
-- **Latencia operativa**: 4 días, para usar solo IMERG Late (sin pronóstico GFS).
+- **Latencia operativa**: 3 días (valor de la documentación de RAT): IMERG Late ya está
+  publicado y no se usa pronóstico GFS. Se empezó con 4 y se cambió el 2026-12-29.
 - **Paso 11 (altimetría) omitido**: requiere cuenta AVISO, que no se tiene. SWOT
   (Hydrocron, sin credenciales) es la alternativa a evaluar.
 
@@ -388,19 +389,81 @@ Copia de cada cambio en [`operacion/rat_parches/`](operacion/rat_parches/) (apli
   la curva de El Quimbo y la estación de ruteo corregida (`operacion/config/`,
   `operacion/aec/`).
 
+## 2026-12-29 — Diagnóstico de la estacionalidad de los aportes
+
+Pregunta: ¿el pico simulado en marzo–abril (observado en junio–julio) viene de la lluvia o
+del modelo? Lluvia mensual media 2022-01 a 2025-08 sobre la subcuenca de El Quimbo
+(HydroBASINS nivel 12 aguas arriba de la presa, 55 unidades, 6 665 km²), en Earth Engine:
+
+| Mes | CHIRPS | IMERG (Final, mensual) | ERA5-Land | Aporte XM (m³/s) | Aporte VIC (m³/s) |
+|---|---|---|---|---|---|
+| Ene | 103 | 134 | 155 | 144 | 176 |
+| Feb | 129 | 180 | 218 | 174 | 121 |
+| Mar | 205 | 255 | 372 | 262 | 529 |
+| Abr | 172 | 246 | 329 | 225 | 391 |
+| May | 152 | 237 | 299 | 279 | 325 |
+| Jun | 171 | 228 | 278 | 438 | 350 |
+| Jul | 139 | 183 | 239 | 389 | 229 |
+| Ago | 100 | 143 | 168 | 260 | 98 |
+| Sep | 84 | 126 | 152 | 191 | 95 |
+| Oct | 199 | 181 | 227 | 213 | 206 |
+| Nov | 175 | 184 | 262 | 199 | 306 |
+| Dic | 130 | 160 | 204 | 164 | 115 |
+| Año (mm) | 1 613 | 2 095 | 2 692 | 1 161 mm de escorrentía | |
+
+- Las tres fuentes de lluvia ponen el máximo en marzo–mayo; ninguna reproduce un pico en
+  junio–julio. **Cambiar de fuente de lluvia no corrige la estacionalidad.**
+- Correlación de la lluvia IMERG mensual adelantada k meses con el aporte:
+  VIC 0,80 (k=0), 0,35 (1), 0,04 (2), −0,04 (3): responde en el mismo mes, sin
+  almacenamiento lento. XM 0,49 (0), 0,34 (1), 0,44 (2), 0,48 (3): además de la respuesta
+  rápida hay una componente lenta de unos 3 meses (ERA5-Land, 0,53 a 3 meses).
+- La escorrentía observada (1 161 mm/año) es 55 % de la lluvia IMERG; VIC acierta ese
+  volumen (PBIAS +0,6 %).
+- **Conclusión y criterio para la calibración:** el error es de dinámica, no de volumen.
+  Calibrar primero los parámetros de flujo base y de la capa profunda de VIC (Ds, Dsmax,
+  Ws, profundidad de la tercera capa) y el exponente de infiltración b, con una función
+  objetivo que premie la estacionalidad (KGE mensual) además del volumen. Hipótesis
+  alternativa por verificar con pluviómetros del IDEAM: las fuentes satelitales
+  subestiman la lluvia orográfica de junio–julio en la vertiente oriental (influencia
+  amazónica).
+- Scripts en `analisis/` (`lluvia_quimbo.py`, `desfase.py`); datos de lluvia en WSL `~/crw/lluvia_mensual_quimbo.csv`.
+
+## 2026-12-29 — Primera corrida operativa y su corrección
+
+- Prueba manual de `operacion/diario.ps1`, igual que la tarea programada:
+  1. Primer intento: RAT no corrió porque no había días nuevos (fin anterior 2026-12-25 =
+     hoy − 4). El script lo reportaba como éxito. Se corrigió: ahora distingue «sin días
+     nuevos» (salida 0, mensaje) de un error de RAT (`ERROR:run_rat` o «Error Executing
+     Step», salida 1).
+  2. **Latencia de 4 a 3 días**, la de la documentación de RAT: con 3 días IMERG Late
+     ya está publicado y RAT no usa pronóstico GFS (`gfs_days = 0`).
+  3. Segunda corrida: pasos 1–14 sin errores en 5 min 30 s, commit y push automáticos.
+     **Pero** la configuración tenía `spin_up: true` (de la corrida histórica), así que
+     RAT reinició VIC y el ruteo 800 días antes (2024-10-16), en frío, y la exportación
+     reemplazó 192 días de aportes (2024-10-16 a 2024-12-31; desde 2025 los valores
+     coincidían). Se revirtió ese commit.
+- **Correcciones permanentes:**
+  - `spin_up: false` en la configuración operativa: RAT continúa desde los estados de VIC
+    y del ruteo guardados al final de la corrida anterior
+    (`vic/vic_init_states/state_.AAAAMMDD_00000.nc`, `ro/rout_state_file/`). La copia
+    en `operacion/config/` conserva `spin_up: true` porque es la de la corrida histórica.
+  - La exportación diaria solo escribe fechas desde el inicio de la corrida (el `start` que
+    RAT reescribe en la configuración), y combina con el histórico guardado.
+- RAT conserva el histórico del radar: cada corrida agrega los compuestos nuevos de 12 días
+  al archivo `_12d_sar.csv`.
+
 ---
 
 ## Pendientes
 
 - Registrar la tarea programada en Windows y verificar la primera corrida automática.
-- Calibrar VIC (estacionalidad) y evaluar otras lluvias (CHIRPS, ERA5) para el pico de
-  junio–julio.
+- Calibrar VIC: flujo base y capa profunda (ver diagnóstico del 2026-12-29); comparar
+  lluvia satelital con pluviómetros del IDEAM en la vertiente oriental.
 - Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).
 - Corregir la ruta de CHIRPS-GEFS para el pronóstico.
 - Ampliar el periodo a 2016 y el piloto a los demás embalses.
 - Curvas área-elevación-volumen oficiales (pedir a Enel) para validar la AEC del DEM y
   reemplazar el desplazamiento empírico c.
-- Revisar en modo operativo que RAT conserve el histórico del radar (archivo `_12d_sar`).
 - Calcular salidas con el ΔS del radar (mensual) en lugar del de TMS-OS.
 - Proponer a RAT (upstream): corrección del falso espejo de agua y uso de la serie de
   radar cuando la óptica es escasa.

@@ -33,3 +33,10 @@ GitHub Actions publica la página al recibir el push.
 - `config/basin_station_latlon.csv`: estación de ruteo de El Quimbo movida a la celda cuyo
   área de drenaje coincide con HydroBASINS.
 - `config/alto_magdalena.yml`: configuración de RAT (la ruta de `secrets.ini` se omite).
+
+## Corrida histórica frente a corrida diaria
+
+- Histórica (primera vez): `spin_up: true`, fechas fijas, sin `-o`.
+- Diaria: `spin_up: false` y `rat run -p ... -o 3`. RAT toma el estado guardado al final de la
+  corrida anterior y reescribe `start`, `end` y `vic_init_state` en la configuración.
+  Con `spin_up: true` reiniciaría el modelo 800 días atrás en cada corrida.

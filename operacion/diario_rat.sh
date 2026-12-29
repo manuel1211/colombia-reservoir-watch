@@ -21,4 +21,9 @@ if grep -aqE "Error Executing Step|ERROR:run_rat" "$RUNLOG"; then
   echo "RAT terminó con errores; no se exportan resultados" >&2
   exit 1
 fi
-python "$REPO/pipeline/rat_export.py" ~/crw/data/magdalena/basins/alto_magdalena/final_outputs 2022-01-01
+# En modo operativo RAT reescribe la configuración con el inicio de esta corrida (fecha del
+# estado inicial de VIC). Solo se exportan fechas desde ahí: lo anterior ya está guardado y
+# no debe reemplazarse.
+INICIO=$(grep -m1 "^  start:" ~/crw/config/alto_magdalena.yml | awk '{print $2}')
+echo "Exportando fechas desde $INICIO"
+python "$REPO/pipeline/rat_export.py" ~/crw/data/magdalena/basins/alto_magdalena/final_outputs "$INICIO"
