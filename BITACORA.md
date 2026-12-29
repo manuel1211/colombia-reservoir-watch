@@ -452,6 +452,18 @@ del modelo? Lluvia mensual media 2022-01 a 2025-08 sobre la subcuenca de El Quim
 - RAT conserva el histórico del radar: cada corrida agrega los compuestos nuevos de 12 días
   al archivo `_12d_sar.csv`.
 
+## 2026-12-29 — Ampliación del periodo a 2016 (en curso)
+
+- Lluvia IMERG Late diaria 2013-07-20 a 2019-07-19 descargada desde Windows por IPv6 (2 191
+  días, sin faltantes). La caché cubre 2013-07-20 a 2026-12-27 sin huecos.
+- Corrida histórica 2016-01-01 a 2021-12-31 en una carpeta aparte (`~/crw_hist`), para no
+  tocar los estados ni la configuración de la operación diaria. Con spin-up (VIC desde
+  2013-10). Misma configuración, misma estación corregida y misma curva de El Quimbo.
+- **Criterio de empalme:** termina el 2021-12-31, el día antes de que empiece la corrida
+  2022–2026, para no tener fechas duplicadas; la exportación solo agrega 2016–2021.
+  Sentinel-1 existe desde octubre de 2014, así que el volumen satelital cubrirá todo el
+  periodo nuevo.
+
 ---
 
 ## Pendientes
@@ -461,7 +473,7 @@ del modelo? Lluvia mensual media 2022-01 a 2025-08 sobre la subcuenca de El Quim
   lluvia satelital con pluviómetros del IDEAM en la vertiente oriental.
 - Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).
 - Corregir la ruta de CHIRPS-GEFS para el pronóstico.
-- Ampliar el periodo a 2016 y el piloto a los demás embalses.
+- Ampliar el piloto a los demás embalses.
 - Curvas área-elevación-volumen oficiales (pedir a Enel) para validar la AEC del DEM y
   reemplazar el desplazamiento empírico c.
 - Calcular salidas con el ΔS del radar (mensual) en lugar del de TMS-OS.
