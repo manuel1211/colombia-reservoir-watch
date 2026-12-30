@@ -859,3 +859,13 @@ dentro del error del satélite (RMSE de validación 140 Mm³) y la banda lo incl
 - Calcular salidas con el ΔS del radar (mensual) en lugar del de TMS-OS.
 - Proponer a RAT (upstream): corrección del falso espejo de agua y uso de la serie de
   radar cuando la óptica es escasa.
+
+## 2026-12-29 (noche) — Pausa
+
+- **Qué:** el usuario pidió guardar todo el contexto y seguir después.
+- **Estado:** VIC calibrado en producción (M11) y publicado; proyección a 90 días con
+  ponderación ENSO (M10) publicada; operación diaria activa (06:00 en el PC, 08:00 en
+  GitHub Actions). Ningún proceso propio queda corriendo.
+- **Pendiente inmediato:** verificar la corrida del 2026-12-30 06:00, primera con suelo
+  calibrado, y aplicar el criterio de reversión de M11 si hiciera falta.
+- **Dónde retomar:** `CONTEXTO.md`, secciones 5 (punto de pausa) y 6 (pasos siguientes).

@@ -1,6 +1,6 @@
 # Contexto para retomar el trabajo
 
-Estado al **2026-12-29, ~21:50 (hora de Colombia)**. Este archivo dice dónde está todo, qué
+Estado al **2026-12-29, ~22:15 (hora de Colombia), pausa acordada con el usuario**. Este archivo dice dónde está todo, qué
 estaba corriendo y cómo retomarlo si el equipo se apaga. La historia completa, los métodos
 y la justificación de cada decisión están en [`BITACORA.md`](BITACORA.md); la operación
 diaria en [`operacion/README.md`](operacion/README.md).
@@ -43,7 +43,7 @@ usuario), NASA Earthdata (archivo `_netrc` del usuario), GitHub (`gh`, cuenta
 |---|---|---|
 | Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetirla exige `spin_up: true` y fechas fijas en una copia de la configuración (no en la operativa): ver `operacion/config/` |
 | Descarga IMERG 2013-07-20 a 2019-07-19 | Terminada, sin faltantes | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
-| Proceso que mantiene despierto el PC (10 h desde ~00:30) | Termina ~10:30 | No hace falta retomarlo |
+| Procesos que mantienen despierto el PC | El de la noche terminó; el de la calibración (`despierto_calib.ps1`) se apaga solo ~11 h después de las 11:15 | No hace falta retomarlos |
 | Calibración de VIC (DDS, 150 corridas), `~/crw_calib` | **Terminada** 2026-12-29 ~21:15; validada 2022–2026; parámetros en `calibracion/parametros_calibrados.json` | Resultados y decisión: M11 de la bitácora |
 | Paso a producción del suelo calibrado (`calibracion/recalib_produccion.sh`, copia en `rat_cache/`): re-corrida 2019-10-24 → 2026-12-26, pasos 12–14, histórica 2016–2021 y exportación | **Terminado** 2026-12-29 21:42 sin errores; registro `~/crw/logs/recalib.log` | Si se interrumpe: volver a lanzarla igual (en PowerShell `Start-Process wsl.exe -ArgumentList '-d','Ubuntu','--','bash','-c','"bash /mnt/e/Documentos/Code/RAT/rat_cache/recalib_produccion.sh > ~/crw/logs/recalib.log 2>&1"' -WindowStyle Hidden`). Respaldo previo: `~/crw_respaldo_precalib_20261229` |
 | Corrida 2016–2021 (`~/crw_hist`, aparte de la operativa) | Terminada y exportada | `~/crw_hist/run_hist.sh`; exportar con `rat_export.py <final_outputs> 2016-01-01 2021-12-31` |
@@ -66,17 +66,35 @@ y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer
 - La configuración operativa de WSL tiene `spin_up: false`; RAT la reescribe en cada corrida.
 - Ver estado: `Get-ScheduledTask -TaskName 'Colombia Reservoir Watch - RAT diario' | Get-ScheduledTaskInfo`.
 
-## 5. Pasos siguientes (en orden)
+## 5. Punto de pausa (2026-12-29 noche)
+
+No queda ningún proceso propio corriendo. Todo está en GitHub (último commit de trabajo
+`72ed636`, más este cierre). Lo último que se informó al usuario: resultados de la
+calibración de VIC (M11), paso a producción y el hallazgo de las salidas infladas de RAT.
+
+**Lo primero al retomar:**
+1. Revisar la corrida de 2026-12-30 06:00, la primera con el suelo calibrado:
+   `E:\Documentos\Code\RAT\rat_cache\logs\diario_20261230.log` y un commit
+   «Datos RAT al …» en GitHub. Si falló, el respaldo previo está en
+   `~/crw_respaldo_precalib_20261229`.
+2. Criterio de reversión del suelo calibrado (M11): si el KGE mensual de los aportes en
+   operación cae a 0 o menos, volver a `vic_global_data: true` y re-correr.
+3. Preguntar al usuario cuál de los pasos siguientes prefiere (abajo, punto 2 en adelante).
+
+## 6. Pasos siguientes (en orden)
 
 1. Verificar las corridas automáticas de los próximos días (commits «Datos RAT al …»).
    La proyección a 90 días (M10 de la bitácora, `site/proyeccion.py`) se recalcula sola
    en cada publicación; no requiere pasos manuales.
 2. VIC ya calibrado (M11). Pendiente: explicar el sesgo +16 % de 2022–2026 y el pico
    adelantado; comparar lluvia satelital con pluviómetros del IDEAM.
-3. Salidas con ΔS mensual del radar; viento real (ERA5, requiere cuenta Copernicus del
+3. Salidas de RAT infladas (PBIAS +96 % frente a XM): `calc_outflow` suma n+1 días de
+   aporte sobre n días (~30 %) y pone en cero los negativos. Corregir el parche o
+   calcular salidas con ΔS mensual del radar.
+4. Pronóstico oficial de ENSO (IRI/CPC) en la proyección; viento real (ERA5, requiere cuenta Copernicus del
    usuario); ruta de CHIRPS-GEFS para pronóstico; otros embalses.
 
-## 6. Hallazgos que condicionan todo
+## 7. Hallazgos que condicionan todo
 
 - NOAA terminó NCEP/NCAR Reanalysis 1 (viento de RAT) el 2026-03-17: sin el parche
   `4fdd113` RAT no corre después de esa fecha.
