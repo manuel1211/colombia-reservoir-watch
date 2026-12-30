@@ -28,6 +28,10 @@ GitHub Actions publica la página al recibir el push.
 
 ## Archivos de la corrida que no genera RAT
 
+- `~/crw/params/vic_soil_param_calibrado.nc`: suelo de VIC calibrado (BITACORA.md, M11).
+  Se regenera con `python calibracion/vic_calib.py produccion
+  calibracion/parametros_calibrados.json ~/crw/params/vic_soil_param_calibrado.nc` (en WSL,
+  entorno de RAT).
 - `aec/6929_El_Quimbo.csv`: curva área-elevación SRTM completa de El Quimbo. RAT la recorta
   por un falso espejo de agua si la genera él mismo (ver `BITACORA.md`, M6).
 - `config/basin_station_latlon.csv`: estación de ruteo de El Quimbo movida a la celda cuyo

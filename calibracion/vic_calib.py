@@ -8,7 +8,8 @@ Uso:
   python vic_calib.py preparar            # crea ~/crw_calib a partir de la corrida histórica
   python vic_calib.py dds N [semilla]     # N evaluaciones de DDS (se puede reanudar)
   python vic_calib.py evaluar '{"b":0.2,...}' [etiqueta]   # una corrida con parámetros dados
-  python vic_calib.py validar '{"b":...}' # corrida 2019-10-23..fin con forzantes operativas
+  python vic_calib.py validar '{"b":...}' # corrida 2019-10-24..fin con forzantes operativas
+  python vic_calib.py produccion parametros_calibrados.json destino.nc  # suelo de toda la cuenca
 
 Parámetros calibrados (método y rangos en BITACORA.md, M11):
   b      infiltración (infilt), uniforme
@@ -76,11 +77,11 @@ def leer_asc(path: Path):
     return cab, np.loadtxt(path, skiprows=6).astype(int)
 
 
-def celdas_aguas_arriba():
-    """Celdas (lat, lon de centro) que drenan a la estación de El Quimbo."""
+def celdas_aguas_arriba(estacion: str = ESTACION):
+    """Celdas (lat, lon de centro) que drenan a la estación de ruteo dada."""
     cab, fl = leer_asc(HIST / "ro/pars/fl.asc")
     nr, nc = fl.shape
-    x, y = open(HIST / f"ro/wkspc/{ESTACION}/sta_xy.txt").read().split()[2:4]
+    x, y = open(HIST / f"ro/wkspc/{estacion}/sta_xy.txt").read().split()[2:4]
     col, fila_abajo = int(x) - 1, int(y) - 1          # 1-based, filas contadas desde abajo
     destino = (nr - 1 - fila_abajo, col)               # fila desde arriba
     arriba = set()
@@ -129,8 +130,8 @@ def preparar():
     json.dump({"celdas": celdas, "area_km2": area}, open(CAL / "params/celdas.json", "w"))
 
 
-def escribir_suelo(p: dict, destino: Path):
-    par = xr.open_dataset(CAL / "params/suelo_original.nc").load()
+def escribir_suelo(p: dict, destino: Path, origen: Path | None = None):
+    par = xr.open_dataset(origen or CAL / "params/suelo_original.nc").load()
     par["infilt"].values[:] = np.where(np.isnan(par.infilt.values), np.nan, p["b"])
     par["Ds"].values[:] = np.where(np.isnan(par.Ds.values), np.nan, p["Ds"])
     par["Dsmax"].values[:] = par.Dsmax.values * p["Dsmax"]
@@ -287,6 +288,31 @@ def correr(p: dict, inicio=INICIO, fin=FIN, forzantes=HIST / "vic/vic_inputs", g
     return rutear(salida, inicio, fin)
 
 
+def area_ruteo_km2(estacion: str) -> float:
+    """Área (km²) de las celdas de VIC que la red de ruteo de RAT lleva a la estación."""
+    dom = xr.open_dataset(HIST / "vic/vic_basin_params/vic_domain.nc").load()
+    lats, lons = dom.lat.values, dom.lon.values
+    total = 0.0
+    for la, lo in celdas_aguas_arriba(estacion):
+        i, j = np.argmin(abs(lats - la)), np.argmin(abs(lons - lo))
+        if dom.mask.values[i, j] > 0:
+            total += float(dom.area.values[i, j])
+    return total / 1e6
+
+
+def produccion(p: dict, destino: Path):
+    """Archivo de suelo de toda la cuenca (271 celdas) con los parámetros calibrados.
+
+    Regionalización: los parámetros de El Quimbo se aplican también a la parte de la cuenca
+    de Betania que no drena a El Quimbo (vecina, mismo clima y geología andina); no hay datos
+    independientes para calibrarla porque los aportes a Betania están regulados por El Quimbo.
+    """
+    escribir_suelo(p, destino, HIST / "vic/vic_basin_params/vic_soil_param.nc")
+    for est in sorted(d.name for d in (HIST / "ro/wkspc").iterdir() if d.is_dir()):
+        print(f"{est}: área de ruteo {area_ruteo_km2(est):,.0f} km²")
+    print(f"Suelo calibrado de toda la cuenca: {destino}")
+
+
 # ---------- DDS (Tolson y Shoemaker, 2007) ----------
 def a_unidad(p):
     u = {}
@@ -351,13 +377,17 @@ if __name__ == "__main__":
         t0 = time.time(); q = correr(p); m = metricas(q)
         q.to_csv(CAL / f"q_{sys.argv[3] if len(sys.argv) > 3 else 'prueba'}.csv", header=["q_m3s"], index_label="fecha")
         print(json.dumps({k: round(v, 3) for k, v in m.items()}), f"{time.time()-t0:.0f} s")
+    elif accion == "produccion":
+        a = sys.argv[2]
+        pp = json.load(open(a))["parametros"] if a.endswith(".json") else json.loads(a)
+        produccion({**ORIGINAL, **pp}, Path(sys.argv[3]).expanduser())
     elif accion == "validar":
-        # Periodo independiente: forzantes de la corrida operativa (2019-10-23 en adelante),
+        # Periodo independiente: forzantes de la corrida operativa (2019-10-24 en adelante; primer dato del forzante),
         # métricas desde 2022. Se corre con los parámetros dados y con los originales.
         fin = str(pd.to_datetime(xr.open_dataset(OPER / "vic/vic_inputs/forcing_2026.nc").time.values[-1]).date())
         p = {**ORIGINAL, **json.loads(sys.argv[2])}
         for nombre, pp in (("calibrado", p), ("original", ORIGINAL)):
-            q = correr(pp, "2019-10-23", fin, OPER / "vic/vic_inputs")
+            q = correr(pp, "2019-10-24", fin, OPER / "vic/vic_inputs")
             q.to_csv(CAL / f"q_val_{nombre}.csv", header=["q_m3s"], index_label="fecha")
             m = metricas(q, "2022-01-01", fin)
             print(nombre, json.dumps({k: round(v, 3) for k, v in m.items()}), flush=True)

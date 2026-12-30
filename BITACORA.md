@@ -19,7 +19,7 @@ Documentos relacionados:
 | Página pública | En línea, se publica a diario 08:00 COT | https://manuel1211.github.io/colombia-reservoir-watch/ |
 | Datos XM (volumen, capacidad, aportes, salidas) | Diario, 6 embalses, desde 2000 | `data/xm/`, `pipeline/xm_update.py` |
 | RAT, piloto Alto Magdalena (El Quimbo, Betania) | 2016–2026 publicado; operación diaria activa; volumen satelital de El Quimbo validado (NSE 0,86 en 2025–2026); Betania solo área | PC local (WSL), `operacion/`, ver `CONTEXTO.md` |
-| Calibración hidrológica (VIC, El Quimbo) | En curso: DDS, 150 corridas desde el 2026-12-29 ~11:15 | `calibracion/vic_calib.py`, M11 |
+| Calibración hidrológica (VIC, El Quimbo) | En operación desde el 2026-12-29: suelo calibrado en toda la cuenca; KGE mensual de aportes 0,51 en validación 2022–2026 (antes −0,02 sin factor de área; 0,17 lo publicado) | `calibracion/`, M11 |
 | Proyección de volumen a 90 días (El Quimbo) | En línea: análogos históricos ponderados por El Niño (ONI) desde la última fecha de radar; habilidad 0,07–0,23 frente a persistencia, banda P10–P90 con cobertura 79–80 % | `site/proyeccion.py`, M10 |
 | Pronóstico (plugin forecast de RAT) | Desactivado: URL de CHIRPS-GEFS rota | — |
 
@@ -415,9 +415,88 @@ vez un subconjunto que se reduce con las iteraciones (probabilidad 1 − ln i / 
 con paso 0,2 del rango normalizado, y acepta solo mejoras. Presupuesto: 150 corridas
 (~10 h), semilla 1. El registro `~/crw_calib/dds.csv` permite reanudar.
 
-**Validación.** Con los parámetros elegidos se corre 2019-10-23 → fin con las forzantes
-de la corrida operativa y se evalúa 2022–2026, periodo no usado en la calibración; se
-compara con los parámetros originales en el mismo periodo.
+**Validación.** Con los parámetros elegidos se corre 2019-10-24 (primer dato de las
+forzantes de la corrida operativa) → 2026-12-26 y se evalúa 2022–2026, periodo no usado en
+la calibración; se compara con los parámetros originales en el mismo periodo. Los 26 meses
+previos a 2022 son calentamiento.
+
+**Resultado (2026-12-29).** Mejor corrida: n.º 142 de 150 (J = 0,527; la original, 0,894).
+Parámetros en `calibracion/parametros_calibrados.json`:
+
+| Parámetro | Original | Calibrado | Lectura física |
+|---|---|---|---|
+| b (infilt) | 0,2 | 0,387 | más escorrentía directa en lluvias intensas |
+| Ds | 0,001 | 0,00107 | sin cambio práctico: el flujo base lineal sigue casi nulo |
+| Dsmax (multiplicador) | 1 | 0,427 | la capa profunda suelta el agua a menos de la mitad de velocidad |
+| Ws | 0,9 | 0,592 | el flujo base no lineal empieza con la capa al 59 % y no al 90 % |
+| d2 (m) | 0,2 | 0,97 | |
+| d3 (m) | 0,7 | 2,38 | suelo total 0,1 + 0,97 + 2,38 = 3,45 m frente a 1,0 m: mucho más almacenamiento |
+
+Métricas contra los aportes de XM (caudal simulado × factor de área 1,163):
+
+| Métrica | Calibración 2016–2021, original | Calibración 2016–2021, calibrado | Validación 2022–2026, original | Validación 2022–2026, calibrado |
+|---|---|---|---|---|
+| KGE diario | 0,09 | 0,35 | −0,08 | 0,31 |
+| KGE mensual | 0,13 | 0,59 | −0,02 | 0,51 |
+| r diario | 0,25 | 0,39 | 0,20 | 0,36 |
+| r mensual | 0,49 | 0,61 | 0,35 | 0,54 |
+| NSE diario | −1,56 | −0,07 | −2,29 | −0,13 |
+| NSE de log(Q) | −2,94 | −0,01 | −2,92 | 0,00 |
+| PBIAS | −6,7 % | −9,2 % | +16,9 % | +16,5 % |
+
+Caudal medio mensual 2022–2026 (m³/s):
+
+| | Ene | Feb | Mar | Abr | May | Jun | Jul | Ago | Sep | Oct | Nov | Dic |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| XM | 159 | 188 | 249 | 220 | 285 | 413 | 385 | 274 | 201 | 213 | 194 | 168 |
+| Calibrado | 208 | 229 | 380 | 394 | 374 | 391 | 329 | 243 | 199 | 230 | 258 | 203 |
+| Original | 207 | 239 | 552 | 468 | 386 | 421 | 265 | 106 | 125 | 241 | 310 | 132 |
+
+Lectura:
+- Lo que se corrigió: el estiaje. El mínimo mensual 2022–2026 pasa de 20 m³/s (original)
+  a 93 (XM: 88), y agosto–septiembre quedan cerca de lo observado. La mejora se sostiene
+  en el periodo de validación, que no intervino en la calibración.
+- Lo que sigue mal: el pico simulado empieza en marzo–mayo, uno a dos meses antes que el
+  observado (junio–julio), y el NSE diario sigue por debajo de 0, así que el modelo no
+  sirve para el caudal de un día concreto, sí para el régimen mensual. Los aportes diarios
+  de XM se calculan por balance y son ruidosos, lo que también limita el NSE diario.
+- Sesgo: −9 % en 2016–2021 y +16 % en 2022–2026 con ambos juegos de parámetros (por año:
+  +9, +27, +23, +7 y +23 % en 2022–2026). Como no depende de los parámetros de suelo, viene
+  de las forzantes o del área. Causa no determinada; candidatos: lluvia IMERG, viento
+  climatológico desde marzo de 2026 (M5), factor de área.
+- Equifinalidad: DDS con una semilla da un juego de parámetros posible, no el único. Las
+  corridas 129, 139 y 142 difieren en Ws y Ds con J casi igual.
+
+**Decisión: adoptarlo en la operación.** Mejora todas las métricas en el periodo
+independiente salvo el sesgo, que no cambia. Criterio para revertir: si en la operación
+diaria el KGE mensual móvil de 12 meses cae por debajo del original (≈ 0), volver al
+archivo de suelo de RAT (`vic_global_data: true`).
+
+**Paso a producción.**
+- Archivo de suelo de toda la cuenca (271 celdas) con los mismos valores:
+  `python calibracion/vic_calib.py produccion calibracion/parametros_calibrados.json
+  ~/crw/params/vic_soil_param_calibrado.nc`. Regionalización: la parte de la cuenca de
+  Betania que no drena a El Quimbo recibe los parámetros de El Quimbo (vecina, mismo clima
+  y geología andina). No se calibró aparte porque sus aportes en XM dependen de la
+  descarga regulada de El Quimbo.
+- Configuración de RAT: `vic_global_data: false`, `vic_soil_param_file` apuntando a ese
+  archivo y `vic_domain_file` al dominio de la cuenca que ya generó RAT.
+- Hidrología re-corrida desde el 2019-10-24 (calentamiento de 800 días de RAT) hasta el
+  2026-12-26 para regenerar el estado de VIC y del ruteo del que parte la corrida diaria;
+  luego los pasos 12–14 y la corrida histórica 2016–2021 (pasos 5–8 y 12–14). Respaldo de
+  todo lo anterior: `~/crw_respaldo_precalib_20261229` (estados, salidas y CSV exportados).
+- Factor de área en la exportación (`factor_area_aporte` en `config/embalses.json`,
+  aplicado en `pipeline/rat_export.py`):
+
+| Estación | Área de ruteo (1/16°) | Área real (GRanD CATCH_SKM) | Factor |
+|---|---|---|---|
+| El Quimbo | 5.732 km² | 6.665 km² | 1,1628 |
+| Betania | 11.996 km² | 13.154 km² | 1,0965 |
+
+  La cuenca propia de Betania (Betania − El Quimbo), que es con la que se compara XM,
+  queda en 13.154 − 6.665 = 6.489 km², igual a la real. La salida por balance de RAT se
+  corrige sumándole (f − 1) veces el aporte medio entre las dos fechas con ΔS, la misma
+  ventana que usa RAT (`calc_outflow`, que suma ambos extremos de la ventana).
 
 ---
 
@@ -724,7 +803,7 @@ descenso de 2023-24, el El Niño más parecido del registro.
 encima de XM; por eso la mediana arranca alta frente a lo que XM reporta después. Está
 dentro del error del satélite (RMSE de validación 140 Mm³) y la banda lo incluye.
 
-## 2026-12-29 — Calibración de VIC (en curso)
+## 2026-12-29 — Calibración de VIC y paso a producción
 
 **Motivo.** Pedido del usuario: calibrar el modelo hidrológico, que es la mayor debilidad
 (aportes con KGE diario 0,17 en 2016–2021).
@@ -737,13 +816,41 @@ dentro del error del satélite (RMSE de validación 140 Mm³) y la banda lo incl
 - Calibración DDS de 6 parámetros de suelo (M11) lanzada como proceso independiente de
   Windows (`wsl.exe` oculto) para que no dependa de la sesión; el PC se mantiene despierto
   mientras corre (`rat_cache/despierto_calib.ps1`).
+- DDS terminó a las ~21:15 (150 corridas). Mejor: corrida 142, J 0,894 → 0,527.
+- Validación 2022–2026 (no usada en la calibración): KGE mensual −0,02 → 0,51, diario
+  −0,08 → 0,31; estiaje corregido (mínimo mensual 93 m³/s frente a 88 de XM; original 20).
+  El pico sigue 1–2 meses adelantado y el sesgo (+16 %) no cambia. Detalle en M11.
+- La validación falló una vez porque las forzantes operativas empiezan el 2019-10-24 y no
+  el 23 (VIC: «Index exceeds dimension bound»); se corrigió la fecha.
+- Paso a producción (M11): suelo calibrado en las 271 celdas, `vic_global_data: false`,
+  re-corrida 2019-10-24 → 2026-12-26 (pasos 5–8), pasos 12–14, histórica 2016–2021 y
+  exportación con factor de área (El Quimbo 1,1628; Betania 1,0965), con
+  `calibracion/recalib_produccion.sh`, ~11 min en total, sin errores. Respaldo previo en
+  `~/crw_respaldo_precalib_20261229`.
+- Verificación: el aporte exportado de El Quimbo 2022–2026 coincide con la corrida de
+  validación × 1,1628 (diferencia máxima 0,00 m³/s); se regeneraron
+  `state_.20261226_00000.nc` y `ro_init_state_file_2026-12-26.nc`, de los que parte la
+  corrida diaria del 2026-12-30.
+- Prueba independiente en Betania (cuenca propia = Betania − El Quimbo, nunca usada en la
+  calibración): KGE mensual −0,29 → 0,46 (2016–2021) y −0,01 → 0,45 (2022–2026). Respalda
+  la regionalización.
+- Página: métricas de aportes separadas en calibración (≤ 2021) y validación (≥ 2022);
+  en Betania se rotulan «parámetros de El Quimbo» y los periodos sin «calibración».
+- Hallazgo sobre las salidas de RAT (no corregido): `calc_outflow` suma el aporte de
+  ambos extremos de la ventana entre fechas con ΔS (n + 1 días) y lo divide por n días.
+  Con ventanas de 1–5 días (mediana 3) eso infla la salida ~30 % en El Quimbo; además los
+  negativos se ponen en 0. Salida media 2022–2026: 510 m³/s frente a 287 de aporte
+  simulado (PBIAS +96 % contra XM). Queda en pendientes.
 
 ## Pendientes
 
 - Verificar la primera corrida automática con un día nuevo (2026-12-30).
 - Proyección: usar el pronóstico oficial de ENSO (IRI/CPC); probar inicio con XM para los demás embalses.
-- Calibrar VIC: flujo base y capa profunda (ver diagnóstico del 2026-12-29); comparar
-  lluvia satelital con pluviómetros del IDEAM en la vertiente oriental.
+- VIC: explicar el sesgo de aportes (−9 % en 2016–2021, +16 % en 2022–2026) y el pico
+  adelantado; comparar lluvia satelital con pluviómetros del IDEAM; vigilar el KGE mensual
+  móvil (criterio de reversión en M11).
+- Salidas de RAT: corregir la ventana n + 1 de `calc_outflow` (proponerlo a RAT) o
+  calcular las salidas con el ΔS del radar; hoy están infladas (PBIAS +96 %).
 - Reemplazar el viento climatológico por una fuente real (ERA5 o GFS).
 - Corregir la ruta de CHIRPS-GEFS para el pronóstico.
 - Ampliar el piloto a los demás embalses.

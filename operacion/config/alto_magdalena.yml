@@ -40,12 +40,14 @@ METSIM:
 VIC:
   vic_env: /home/<usuario>/rat_eval/rat_project/models/vic
   vic_param_file: /home/<usuario>/rat_eval/rat_project/params/vic/vic_params.txt
-  vic_global_data: true
+  # Suelo calibrado para El Quimbo (BITACORA.md, M11). Para volver al suelo global de RAT:
+  # vic_global_data: true y dejar vacíos vic_soil_param_file y vic_domain_file.
+  vic_global_data: false
   vic_global_param_dir: /home/<usuario>/rat_eval/rat_project/global_data/global_vic_params
   vic_basin_continent_param_filename: samerica_params.nc
   vic_basin_continent_domain_filename: samerica_domain.nc
-  vic_soil_param_file:
-  vic_domain_file:
+  vic_soil_param_file: /home/<usuario>/crw/params/vic_soil_param_calibrado.nc
+  vic_domain_file: /home/<usuario>/crw/data/magdalena/basins/alto_magdalena/vic/vic_basin_params/vic_domain.nc
 VIC PARAMETERS:
 ROUTING:
   route_model: /home/<usuario>/rat_eval/rat_project/models/routing/rout

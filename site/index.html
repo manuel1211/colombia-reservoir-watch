@@ -144,7 +144,7 @@ a { color: var(--series-1); }
     </div>
     <div class="grafica panel">
       <h3 id="t-aporte-rat">Aportes: modelo hidrológico frente a XM (m³/s)</h3>
-      <p class="small muted">RAT: lluvia IMERG + MetSim + VIC + ruteo, sin calibrar. XM: aportes reportados por el agente.</p>
+      <p class="small muted">RAT: lluvia IMERG + MetSim + VIC + ruteo, con el suelo de VIC calibrado contra los aportes de El Quimbo 2016–2021 y corregido por el área de drenaje. XM: aportes reportados por el agente.</p>
       <div id="g-aporte-rat" class="plot"></div>
     </div>
     <div class="panel" style="padding:8px 12px; margin-top:12px">
@@ -167,7 +167,7 @@ a { color: var(--series-1); }
       <li>Días sin registro de turbinado, vertimiento o descarga en XM se cuentan como cero desde la primera fecha con reporte.</li>
       <li>San Rafael no reporta a XM; Peñol-Guatapé aún no tiene asignada su serie de aportes.</li>
       <li>Piloto satelital: El Quimbo y Betania, con el <a href="https://github.com/UW-SASWE/RAT">Reservoir Assessment Tool</a> (RAT, Universidad de Washington) en una versión adaptada (lluvia IMERG desde NASA GES DISC, corrección de la ubicación de El Quimbo en la red de drenaje, curva área-elevación completa de El Quimbo). Métodos y decisiones: <a href="https://github.com/manuel1211/colombia-reservoir-watch/blob/main/BITACORA.md">bitácora del proyecto</a>.</li>
-      <li>El modelo hidrológico aún no está calibrado: acierta el volumen anual de aportes, pero ubica el pico en marzo-abril cuando el observado ocurre en junio-julio. Úsese como referencia, no como pronóstico.</li>
+      <li>El modelo hidrológico se calibró con los aportes de El Quimbo de 2016 a 2021 y se comprobó con 2022–2026, que no intervinieron en la calibración. Reproduce el régimen mensual y el estiaje, pero adelanta el inicio de la temporada alta (marzo–mayo en vez de junio–julio) y no es fiable para el caudal de un día concreto. Úsese como referencia, no como pronóstico.</li>
       <li>El viento de NCEP/NCAR Reanalysis 1 dejó de publicarse el 17 de marzo de 2026; desde esa fecha RAT usa el viento medio del mismo día del año.</li>
     </ul>
     Fuente: <a href="https://github.com/EquipoAnaliticaXM/API_XM">API de XM</a> · Ubicaciones: © colaboradores de OpenStreetMap · Datos generados <span id="generado"></span> UTC.
@@ -358,7 +358,7 @@ function dibujarSatelite(i0) {
   document.getElementById('t-aporte-rat').textContent = sat.aporte_cuenca_propia ? 'Aportes de la cuenca propia: modelo hidrológico frente a XM (m³/s)' : 'Aportes: modelo hidrológico frente a XM (m³/s)';
   Plotly.react('g-aporte-rat', [
     { x: s.fechas.slice(i0), y: s.aporte_m3s.slice(i0), type: 'scatter', mode: 'lines', name: 'XM', line: { color: css('--series-1'), width: 2 }, hovertemplate: '%{y:,.1f}' },
-    { x: s.fechas.slice(i0), y: sat.aporte_rat_m3s.slice(i0), type: 'scatter', mode: 'lines', name: 'RAT (VIC sin calibrar)', line: { color: css('--series-2'), width: 2 }, hovertemplate: '%{y:,.1f}' },
+    { x: s.fechas.slice(i0), y: sat.aporte_rat_m3s.slice(i0), type: 'scatter', mode: 'lines', name: 'RAT (VIC calibrado)', line: { color: css('--series-2'), width: 2 }, hovertemplate: '%{y:,.1f}' },
   ], lay({ yaxis: Object.assign(layoutBase().yaxis, { rangemode: 'tozero' }) }), CONFIG);
 
   const filas = sat.metricas.map(f => f.m

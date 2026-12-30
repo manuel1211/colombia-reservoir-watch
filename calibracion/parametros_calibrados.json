@@ -1,0 +1,13 @@
+{
+  "embalse": "El Quimbo (GRanD 6929)",
+  "metodo": "DDS, 150 corridas, semilla 1, objetivo 1 - (KGE diario + KGE mensual)/2, 2016-2021; ver BITACORA.md M11",
+  "corrida": 142,
+  "parametros": {
+    "b": 0.38706345580109125,
+    "Ds": 0.0010699902263948465,
+    "Dsmax": 0.42675737105395106,
+    "Ws": 0.5924821367068354,
+    "d2": 0.9671753192906432,
+    "d3": 2.382136054952226
+  }
+}

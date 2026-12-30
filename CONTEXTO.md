@@ -1,6 +1,6 @@
 # Contexto para retomar el trabajo
 
-Estado al **2026-12-29, ~05:30 (hora de Colombia)**. Este archivo dice dónde está todo, qué
+Estado al **2026-12-29, ~21:50 (hora de Colombia)**. Este archivo dice dónde está todo, qué
 estaba corriendo y cómo retomarlo si el equipo se apaga. La historia completa, los métodos
 y la justificación de cada decisión están en [`BITACORA.md`](BITACORA.md); la operación
 diaria en [`operacion/README.md`](operacion/README.md).
@@ -44,7 +44,8 @@ usuario), NASA Earthdata (archivo `_netrc` del usuario), GitHub (`gh`, cuenta
 | Corrida histórica de RAT 2022-01-01 a 2026-12-25 | **Terminada** y publicada (pasos 12–14 repetidos con curvas corregidas) | Repetirla exige `spin_up: true` y fechas fijas en una copia de la configuración (no en la operativa): ver `operacion/config/` |
 | Descarga IMERG 2013-07-20 a 2019-07-19 | Terminada, sin faltantes | Repetir: `python -I operacion\bajar_imerg_sub.py 2013-07-20 2019-07-19 "-77.0,1.2,-75.0,3.4" E:\Documentos\Code\RAT\rat_cache\imerg_sub` (salta lo ya descargado) |
 | Proceso que mantiene despierto el PC (10 h desde ~00:30) | Termina ~10:30 | No hace falta retomarlo |
-| Calibración de VIC (DDS, 150 corridas, ~4 min c/u), `~/crw_calib` | **En curso** desde 2026-12-29 ~11:15; registro `~/crw_calib/dds.csv`, bitácora `dds.log` | Reanudar (continúa donde quedó): en PowerShell `Start-Process wsl.exe -ArgumentList '-d','Ubuntu','--','bash','-c','"cd ~/crw_calib && bash /mnt/e/Documentos/Code/RAT/rat_cache/calib.sh dds N 1 >> ~/crw_calib/dds.log 2>&1"' -WindowStyle Hidden` con N = 150 − corridas hechas. Preparación desde cero: `calib.sh preparar`. Método: M11 de la bitácora |
+| Calibración de VIC (DDS, 150 corridas), `~/crw_calib` | **Terminada** 2026-12-29 ~21:15; validada 2022–2026; parámetros en `calibracion/parametros_calibrados.json` | Resultados y decisión: M11 de la bitácora |
+| Paso a producción del suelo calibrado (`calibracion/recalib_produccion.sh`, copia en `rat_cache/`): re-corrida 2019-10-24 → 2026-12-26, pasos 12–14, histórica 2016–2021 y exportación | **Terminado** 2026-12-29 21:42 sin errores; registro `~/crw/logs/recalib.log` | Si se interrumpe: volver a lanzarla igual (en PowerShell `Start-Process wsl.exe -ArgumentList '-d','Ubuntu','--','bash','-c','"bash /mnt/e/Documentos/Code/RAT/rat_cache/recalib_produccion.sh > ~/crw/logs/recalib.log 2>&1"' -WindowStyle Hidden`). Respaldo previo: `~/crw_respaldo_precalib_20261229` |
 | Corrida 2016–2021 (`~/crw_hist`, aparte de la operativa) | Terminada y exportada | `~/crw_hist/run_hist.sh`; exportar con `rat_export.py <final_outputs> 2016-01-01 2021-12-31` |
 
 Archivos que la corrida necesita y que no crea RAT (copias en el repositorio):
@@ -70,8 +71,8 @@ y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer
 1. Verificar las corridas automáticas de los próximos días (commits «Datos RAT al …»).
    La proyección a 90 días (M10 de la bitácora, `site/proyeccion.py`) se recalcula sola
    en cada publicación; no requiere pasos manuales.
-2. Calibrar VIC (flujo base y capa profunda; ver diagnóstico de estacionalidad en la
-   bitácora) y comparar lluvia satelital con pluviómetros del IDEAM.
+2. VIC ya calibrado (M11). Pendiente: explicar el sesgo +16 % de 2022–2026 y el pico
+   adelantado; comparar lluvia satelital con pluviómetros del IDEAM.
 3. Salidas con ΔS mensual del radar; viento real (ERA5, requiere cuenta Copernicus del
    usuario); ruta de CHIRPS-GEFS para pronóstico; otros embalses.
 
@@ -85,8 +86,10 @@ y luego `python site/build_site.py` (o dejar que GitHub Actions lo haga al hacer
 - La API de XM falla desde GitHub Actions con descargas masivas; el histórico vive en
   `data/xm/` y a diario solo se piden 10 días.
 - El disco virtual de WSL está en C:; no descomprimir parámetros VIC de otros continentes.
-- VIC sin calibrar: volumen anual de aportes correcto en El Quimbo (+0,6 %), estacionalidad
-  equivocada (pico simulado mar–abr; observado jun–jul).
+- VIC con suelo calibrado desde el 2026-12-29 (`~/crw/params/vic_soil_param_calibrado.nc`,
+  `vic_global_data: false`): KGE mensual 0,51 en validación 2022–2026 (original −0,02);
+  el pico sigue adelantado 1–2 meses. La red de ruteo de 1/16° pierde área: el aporte se
+  multiplica por 1,163 (El Quimbo) y 1,097 (Betania) al exportar.
 - La fusión TMS-OS de RAT no sirve en el Alto Magdalena por nubosidad; el radar Sentinel-1
   solo sí (volumen útil de El Quimbo, validación 2025–2026: NSE 0,81). Betania no es
   observable por área. Detalle en `BITACORA.md`, M6 y M8.

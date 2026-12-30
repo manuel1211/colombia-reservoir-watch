@@ -83,6 +83,7 @@ def metricas(obs: pd.Series, sim: pd.Series) -> dict | None:
 # con un desplazamiento constante (la mediana de V_xm − V_curva) estimado solo hasta esta
 # fecha; las métricas que se publican son las del periodo posterior (validación).
 CALIBRACION_HASTA = pd.Timestamp("2024-12-31")
+VIC_CALIBRADO_HASTA = pd.Timestamp("2021-12-31")  # fin del periodo de calibración de VIC (M11)
 
 
 def leer_rat(id_: str) -> pd.DataFrame | None:
@@ -142,8 +143,17 @@ def bloque_satelital(e: dict, df: pd.DataFrame) -> dict | None:
     diario = aporte.reindex(df.index)
     out["aporte_rat_m3s"] = redondear(diario, 1)
     out["aporte_cuenca_propia"] = bool(e.get("rat_restar_aporte_de"))
-    filas.append(fila("Aportes (VIC sin calibrar)", "diario", "m³/s", metricas(df["aporte_m3s"], diario)))
-    filas.append(fila("Aportes (VIC sin calibrar)", "mensual", "m³/s", metricas(df["aporte_m3s"].resample("MS").mean(), diario.resample("MS").mean())))
+    # VIC se calibró con los aportes de El Quimbo 2016–2021 (BITACORA.md, M11): las métricas
+    # se separan en ese periodo y en el de validación, que no intervino en la calibración.
+    # En los embalses sin "vic_calibrado" (Betania) los parámetros son los de El Quimbo, regionalizados.
+    vic = "VIC calibrado" if e.get("vic_calibrado") else "VIC, parámetros de El Quimbo"
+    mensual_xm, mensual_rat = df["aporte_m3s"].resample("MS").mean(), diario.resample("MS").mean()
+    a = VIC_CALIBRADO_HASTA.year
+    nombres = (f"validación (desde {a + 1})", f"calibración (hasta {a})") if e.get("vic_calibrado") else (f"desde {a + 1}", f"hasta {a}")
+    for periodo, desde, hasta in ((nombres[0], VIC_CALIBRADO_HASTA + pd.Timedelta(days=1), None),
+                                  (nombres[1], None, VIC_CALIBRADO_HASTA)):
+        filas.append(fila(f"Aportes ({vic}), diario", periodo, "m³/s", metricas(df["aporte_m3s"].loc[desde:hasta], diario.loc[desde:hasta])))
+        filas.append(fila(f"Aportes ({vic}), mensual", periodo, "m³/s", metricas(mensual_xm.loc[desde:hasta], mensual_rat.loc[desde:hasta])))
     # Salidas de RAT (aportes simulados − ΔS de TMS-OS, entre fechas satelitales).
     filas.append(fila("Salidas (RAT)", "entre fechas satelitales", "m³/s", metricas(df["salida_m3s"], rat["salida_m3s"].reindex(df.index))))
     out["metricas"] = filas

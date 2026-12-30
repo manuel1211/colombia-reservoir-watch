@@ -2,7 +2,7 @@
 
 **Ver la página: https://manuel1211.github.io/colombia-reservoir-watch/**
 
-Página estática que muestra cada día el estado de embalses colombianos: volumen útil, comparación con lo normal para la fecha, aportes y salidas, con datos oficiales de XM. Para El Quimbo agrega estimaciones satelitales con el [Reservoir Assessment Tool (RAT)](https://github.com/UW-SASWE/RAT): área por radar Sentinel-1, volumen útil estimado y aportes del modelo VIC, comparados con XM. Métodos y decisiones: [BITACORA.md](BITACORA.md).
+Página estática que muestra cada día el estado de embalses colombianos: volumen útil, comparación con lo normal para la fecha, aportes y salidas, con datos oficiales de XM. Para El Quimbo agrega estimaciones satelitales con el [Reservoir Assessment Tool (RAT)](https://github.com/UW-SASWE/RAT): área por radar Sentinel-1, volumen útil estimado y aportes del modelo VIC calibrado con los aportes de XM 2016–2021, comparados con XM. Métodos y decisiones: [BITACORA.md](BITACORA.md).
 
 ## Cómo funciona
 

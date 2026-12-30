@@ -10,7 +10,8 @@ data/rat/<id>.csv con columnas:
 - area_sar_km2: área de agua solo con radar Sentinel-1 (compuestos de 12 días, RAT)
 - cota_sar_m, vol_curva_mm3: cota y volumen sobre el fondo de la curva área-elevación,
   calculados con el área de radar (volumen = integral de la curva por trapecios)
-- aporte_m3s: caudal de entrada simulado con MetSim + VIC + ruteo (sin regulación aguas arriba)
+- aporte_m3s: caudal de entrada simulado con MetSim + VIC + ruteo (sin regulación aguas arriba),
+  multiplicado por factor_area_aporte de config/embalses.json (área real / área de ruteo)
 - salida_m3s: salida por balance de RAT (aporte - dS; RAT 3.0.19 no resta la evaporación)
 
 Uso:
@@ -77,6 +78,34 @@ def serie_radar(final: Path, nombre_rat: str) -> list[pd.Series]:
     ]
 
 
+def corregir_area(tabla: pd.DataFrame, f: float) -> pd.DataFrame:
+    """Corrige el aporte por el área de drenaje que falta en la red de ruteo de RAT.
+
+    La red de 1/16° lleva a cada estación menos área que la cuenca real (GRanD CATCH_SKM);
+    f = área real / área de ruteo (BITACORA.md, M11). Supuesto: el área faltante rinde lo
+    mismo por km². La salida de RAT es Σaporte[t0..t]/Δt − ΔS/Δt entre dos fechas con ΔS
+    (core/run_postprocessing.py, calc_outflow, que suma ambos extremos); se le suma la
+    misma parte (f − 1) del aporte. Si la fecha anterior con ΔS no está en la tabla, se usa
+    el aporte del día.
+    """
+    if f == 1.0 or "aporte_m3s" not in tabla:
+        return tabla
+    tabla = tabla.copy()
+    q = tabla["aporte_m3s"].copy()
+    if "salida_m3s" in tabla and "dS_mm3" in tabla:
+        fechas_ds = tabla.index[tabla["dS_mm3"].notna()]
+        for t in tabla.index[tabla["salida_m3s"].notna()]:
+            previas = fechas_ds[fechas_ds < t]
+            if len(previas):
+                t0 = previas[-1]
+                extra = q.loc[t0:t].sum() / (t - t0).days
+            else:
+                extra = q.get(t, np.nan)
+            tabla.loc[t, "salida_m3s"] += (f - 1) * extra
+    tabla["aporte_m3s"] = q * f
+    return tabla
+
+
 def main() -> int:
     if len(sys.argv) not in (2, 3, 4):
         print(__doc__)
@@ -112,6 +141,7 @@ def main() -> int:
         if not columnas:
             continue
         tabla = pd.concat(columnas, axis=1, sort=True)
+        tabla = corregir_area(tabla, float(e.get("factor_area_aporte", 1.0)))
         tabla = tabla.loc[desde:hasta]
         tabla.index.name = "fecha"
         tabla = tabla.round({"area_km2": 3, "cota_m": 2, "dS_mm3": 3, "aporte_m3s": 2, "salida_m3s": 2, "evaporacion_mm": 3,
